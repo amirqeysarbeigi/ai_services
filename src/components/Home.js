@@ -11,10 +11,9 @@ import {
   useTheme as useMuiTheme,
 } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
-import FaceIcon from '@mui/icons-material/Face';
-import RecordVoiceOverIcon from '@mui/icons-material/RecordVoiceOver';
 import MemoryIcon from '@mui/icons-material/Memory';
 import GraphicEqIcon from '@mui/icons-material/GraphicEq';
+import BookIcon from '@mui/icons-material/Book';
 import { motion } from 'framer-motion';
 
 const MotionCard = motion(Card);
@@ -38,6 +37,15 @@ function Home() {
       icon: <GraphicEqIcon sx={{ fontSize: 70 }} />,
       path: '/text-to-speech',
       accentColor: theme.palette.secondary.main,
+    },
+    {
+      title: 'Emotional Journal',
+      tagline: 'Reflect with AI-powered insights',
+      description: 'Capture your emotions through facial recognition and create personalized journal entries with AI-generated prompts and voice reading.',
+      icon: <BookIcon sx={{ fontSize: 70 }} />,
+      path: '/emotional-journal',
+      accentColor: '#9C27B0',
+      isProtected: true,
     },
   ];
 
@@ -86,14 +94,14 @@ function Home() {
                 opacity: 0.9,
               }}
             >
-              Explore our advanced AI-powered tools for face detection and text-to-speech conversion
+              Explore our advanced AI-powered tools for face detection, text-to-speech conversion, and emotional journaling
             </Typography>
           </Box>
 
           {/* Features Grid */}
           <Grid container spacing={4} justifyContent="center">
             {features.map((feature, index) => (
-              <Grid item xs={12} sm={8} md={5} key={feature.title}>
+              <Grid item xs={12} sm={8} md={4} key={feature.title}>
                 <MotionCard
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}

@@ -15,6 +15,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import FaceIcon from '@mui/icons-material/Face';
 import RecordVoiceOverIcon from '@mui/icons-material/RecordVoiceOver';
+import PsychologyIcon from '@mui/icons-material/Psychology';
 import InfoIcon from '@mui/icons-material/Info';
 import ContactMailIcon from '@mui/icons-material/ContactMail';
 import HistoryIcon from '@mui/icons-material/History';
@@ -83,6 +84,21 @@ function Navbar() {
           >
             Text to Speech
           </Button>
+          {isAuthenticated && (
+            <Button
+              color="inherit"
+              component={RouterLink}
+              to="/emotional-journal"
+              startIcon={<PsychologyIcon />}
+              sx={{
+                '&:hover': {
+                  backgroundColor: 'rgba(255, 255, 255, 0.1)',
+                },
+              }}
+            >
+              Emotional Journal
+            </Button>
+          )}
           <Button
             color="inherit"
             component={RouterLink}

@@ -1,13 +1,21 @@
 import React from 'react';
 import { Box, CircularProgress, Typography } from '@mui/material';
 
+function resolveColorSx(color) {
+  if (color === 'primary') return 'primary.main';
+  if (color === 'secondary') return 'secondary.main';
+  if (color === 'inherit') return 'inherit';
+  return color; // hex or css color string
+}
+
 function CircularProgressWithLabel({ value, label, color = 'primary', size = 80 }) {
   return (
     <Box sx={{ position: 'relative', display: 'inline-flex' }}>
       <CircularProgress
         variant="determinate"
         value={value}
-        color={color}
+        color="inherit"
+        sx={{ color: resolveColorSx(color) }}
         size={size}
         thickness={5}
       />

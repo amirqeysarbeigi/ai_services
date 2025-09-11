@@ -5,6 +5,7 @@ import Navbar from './components/Navbar';
 import Home from './components/Home';
 import FaceDetection from './components/FaceDetection';
 import TextToSpeech from './components/VoiceClone';
+import EmotionalJournal from './components/EmotionalJournal';
 import AboutUs from './components/AboutUs';
 import ContactUs from './components/ContactUs';
 import AuthPage from './components/AuthPage';
@@ -43,6 +44,14 @@ function App() {
                   element={
                     <ProtectedRoute>
                       <TextToSpeech />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/emotional-journal"
+                  element={
+                    <ProtectedRoute>
+                      <EmotionalJournal />
                     </ProtectedRoute>
                   }
                 />

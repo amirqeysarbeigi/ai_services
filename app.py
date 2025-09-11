@@ -13,6 +13,7 @@ import base64
 import cv2
 from pathlib import Path
 from tts_manager import TTSManager
+from fer import FER 
 
 app = Flask(__name__)
 
@@ -23,6 +24,7 @@ db = SQLAlchemy(app)
 
 # Flask-Login configuration
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'a_very_secret_key_for_dev') # Change in production!
+app.config['PERMANENT_SESSION_LIFETIME'] = 24 * 60 * 60  # 24 hours in seconds
 login_manager = LoginManager()
 login_manager.init_app(app)
 login_manager.login_view = 'login' # Optional: Set the login route
@@ -60,6 +62,17 @@ class ServiceRequest(db.Model):
     def __repr__(self):
         return f"ServiceRequest('{self.service_type}', '{self.timestamp}')"
 
+class JournalEntry(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    emotion = db.Column(db.String(20), nullable=False)  # happy, sad, angry, surprised, etc.
+    emotion_confidence = db.Column(db.Float, nullable=False)
+    entry_text = db.Column(db.Text, nullable=False)
+    timestamp = db.Column(db.DateTime, default=db.func.now())
+    
+    def __repr__(self):
+        return f"JournalEntry('{self.emotion}', '{self.timestamp}')"
+
 # Create database tables if they don't exist
 with app.app_context():
     db.create_all()
@@ -82,13 +95,18 @@ if not tts_manager.is_available():
 else:
     print("TTS model initialized successfully")
 
+# Initialize emotion detector (simplified version)
+print("Initializing emotion detector...")
+emotion_detector = None  # We'll use a simplified approach
+print("Using simplified emotion detection")
+
 # Load face detection and recognition models
 FACE_DETECTION_MODEL = os.path.join('models', 'face_detection_yunet_2023mar.onnx')
 FACE_RECOGNITION_MODEL = os.path.join('models', 'face_recognition_sface_2021dec.onnx')
 
 try:
     face_detector = cv2.FaceDetectorYN.create(
-        FACE_DETECTION_MODEL, "", (320, 320), 0.8, 0.3, 5000
+        FACE_DETECTION_MODEL, "", (320, 320), 0.6, 0.3, 5000
     )
     face_recognizer = cv2.FaceRecognizerSF.create(FACE_RECOGNITION_MODEL, "")
     print("Successfully loaded face detection and recognition models")
@@ -96,6 +114,18 @@ except Exception as e:
     print(f"Error loading models: {str(e)}")
     face_detector = None
     face_recognizer = None
+
+# Fallback Haar cascade for face detection
+try:
+    haar_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml')
+    if haar_cascade.empty():
+        print("WARNING: Haar cascade failed to load")
+        haar_cascade = None
+    else:
+        print("Haar cascade loaded for fallback face detection")
+except Exception as e:
+    print(f"WARNING: Could not initialize Haar cascade: {str(e)}")
+    haar_cascade = None
 
 def preprocess_image(img):
     # Resize large images while maintaining aspect ratio
@@ -111,13 +141,32 @@ def preprocess_image(img):
     return img
 
 def detect_faces(image):
-    if face_detector is None:
-        raise Exception("Face detector model not loaded")
-    
-    # Set input size for the face detector
-    face_detector.setInputSize((image.shape[1], image.shape[0]))
-    faces = face_detector.detect(image)
-    return faces
+    """Try YuNet first; if no faces, fallback to Haar cascade."""
+    faces = (None, None)
+    if face_detector is not None:
+        try:
+            face_detector.setInputSize((image.shape[1], image.shape[0]))
+            faces = face_detector.detect(image)
+            if faces is not None and faces[1] is not None and len(faces[1]) > 0:
+                return faces
+        except Exception as e:
+            print(f"YuNet detection error: {str(e)}")
+
+    # Fallback to Haar cascade
+    try:
+        if haar_cascade is not None:
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            rects = haar_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(80, 80))
+            if rects is not None and len(rects) > 0:
+                # Emulate YuNet output format minimally: [x, y, w, h, score, kps...]
+                dets = []
+                for (x, y, w, h) in rects:
+                    dets.append([float(x), float(y), float(w), float(h), 1.0])
+                return (None, np.array(dets, dtype=np.float32))
+    except Exception as e:
+        print(f"Haar fallback error: {str(e)}")
+
+    return (None, None)
 
 def extract_features(image, faces):
     if face_recognizer is None:
@@ -150,6 +199,184 @@ def compare_faces(features1, features2):
         'l2_score': float(l2_score),
         'cosine_score': float(cosine_score)
     }
+
+def detect_emotion(image):
+    """Use FER model for emotion detection"""
+    try:
+        # Convert the image from BGR (OpenCV's default) to RGB (required by FER)
+        image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        
+        # Initialize the FER emotion detector
+        detector = FER()
+
+        # Detect emotions in the image
+        emotion, score = detector.top_emotion(image_rgb)
+        
+        if emotion:
+            print(f"Detected emotion: {emotion} with confidence score: {score:.2f}")
+            return {
+                'emotion': emotion,
+                'confidence': score,
+                'all_emotions': dict(detector.analyze(image_rgb))
+            }
+        else:
+            return None
+    
+    except Exception as e:
+        print(f"Error in emotion detection: {str(e)}")
+        return None
+
+@app.route('/api/emotion-detection', methods=['POST'])
+@login_required
+@cross_origin(origins="http://localhost:3000", methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
+def emotion_detection():
+    try:
+        print("Received emotion detection request")
+        if 'image' not in request.files:
+            return jsonify({'error': 'Image is required'}), 400
+
+        image = request.files['image']
+        print(f"Received image: {image.filename}")
+        print(f"Image content type: {image.content_type}")
+        print(f"Image content length: {image.content_length}")
+        
+        # Reset file pointer to beginning
+        image.seek(0)
+        
+        # Read image data
+        image_data = image.read()
+        print(f"Image data length: {len(image_data) if image_data else 'None'}")
+        
+        if not image_data:
+            return jsonify({'error': 'No image data received. Please ensure the image was captured properly.'}), 400
+            
+        # Convert to numpy array and decode
+        nparr = np.frombuffer(image_data, np.uint8)
+        print(f"Numpy array shape: {nparr.shape}")
+        
+        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        
+        if img is None:
+            return jsonify({'error': 'Failed to decode image. Please ensure the image is in a supported format (JPEG, PNG, etc.)'}), 400
+            
+        print(f"Image shape: {img.shape}")
+        
+        # Preprocess image
+        img = preprocess_image(img)
+        
+        # Detect emotion
+        emotion_result = detect_emotion(img)
+        
+        if emotion_result is None:
+            return jsonify({'error': 'No face found or emotion could not be detected'}), 400
+        
+        print(f"Emotion detection result: {emotion_result}")
+
+        # Log the request if user is logged in
+        if current_user.is_authenticated:
+            try:
+                request_log = ServiceRequest(
+                    user_id=current_user.id,
+                    service_type='emotion-detection',
+                    result_data=jsonify(emotion_result).get_data(as_text=True)
+                )
+                db.session.add(request_log)
+                db.session.commit()
+                print("Emotion detection request logged for user: ", current_user.username)
+            except Exception as log_error:
+                print(f"Error logging emotion detection request: {str(log_error)}")
+                db.session.rollback()
+
+        return jsonify(emotion_result)
+        
+    except Exception as e:
+        print(f"Error in emotion detection: {str(e)}")
+        # Log the error request if user is logged in
+        if current_user.is_authenticated:
+             try:
+                 request_log = ServiceRequest(
+                     user_id=current_user.id,
+                     service_type='emotion-detection',
+                     result_data=f'Error: {str(e)}'
+                 )
+                 db.session.add(request_log)
+                 db.session.commit()
+                 print("Emotion detection error logged for user: ", current_user.username)
+             except Exception as log_error:
+                 print(f"Error logging emotion detection error: {str(log_error)}")
+                 db.session.rollback()
+
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/journal/entry', methods=['POST'])
+@login_required
+@cross_origin(origins="http://localhost:3000", methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
+def create_journal_entry():
+    try:
+        data = request.json
+        emotion = data.get('emotion')
+        emotion_confidence = data.get('emotion_confidence')
+        entry_text = data.get('entry_text')
+
+        if not all([emotion, emotion_confidence is not None, entry_text]):
+            return jsonify({'error': 'All fields are required'}), 400
+
+        # Create journal entry
+        journal_entry = JournalEntry(
+            user_id=current_user.id,
+            emotion=emotion,
+            emotion_confidence=emotion_confidence,
+            entry_text=entry_text
+        )
+
+        db.session.add(journal_entry)
+        db.session.commit()
+
+        return jsonify({
+            'message': 'Journal entry created successfully!',
+            'entry_id': journal_entry.id
+        }), 201
+
+    except Exception as e:
+        print(f"Error creating journal entry: {str(e)}")
+        db.session.rollback()
+        return jsonify({'error': 'Failed to create journal entry', 'details': str(e)}), 500
+
+@app.route('/api/journal/entries', methods=['GET'])
+@login_required
+@cross_origin(origins="http://localhost:3000", methods=["GET", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
+def get_journal_entries():
+    try:
+        # Get query parameters for pagination
+        page = request.args.get('page', 1, type=int)
+        per_page = request.args.get('per_page', 10, type=int)
+        
+        # Query journal entries for the current user
+        entries = JournalEntry.query.filter_by(user_id=current_user.id)\
+            .order_by(JournalEntry.timestamp.desc())\
+            .paginate(page=page, per_page=per_page, error_out=False)
+
+        # Prepare the data for JSON response
+        entries_data = []
+        for entry in entries.items:
+            entries_data.append({
+                'id': entry.id,
+                'emotion': entry.emotion,
+                'emotion_confidence': entry.emotion_confidence,
+                'entry_text': entry.entry_text,
+                'timestamp': entry.timestamp.isoformat()
+            })
+
+        return jsonify({
+            'entries': entries_data,
+            'total': entries.total,
+            'pages': entries.pages,
+            'current_page': page
+        }), 200
+
+    except Exception as e:
+        print(f"Error fetching journal entries: {str(e)}")
+        return jsonify({'error': 'Failed to fetch journal entries', 'details': str(e)}), 500
 
 @app.route('/api/face-detection', methods=['POST'])
 @login_required
@@ -380,7 +607,20 @@ def health_check():
         'status': 'ok',
         'tts_available': tts_manager.is_available(),
         'face_detection_available': face_detector is not None,
-        'face_recognition_available': face_recognizer is not None
+        'face_recognition_available': face_recognizer is not None,
+        'emotion_detection_available': True  # We have our simplified emotion detection
+    })
+
+@app.route('/api/test-emotion', methods=['GET'])
+@cross_origin(origins="http://localhost:3000", methods=["GET", "OPTIONS"], supports_credentials=True)
+def test_emotion():
+    """Test endpoint to verify emotion detection is working with new logic"""
+    # Create a simple test image (neutral gray)
+    test_image = np.full((100, 100, 3), 128, dtype=np.uint8)  # 128 is middle gray
+    result = detect_emotion(test_image)
+    return jsonify({
+        'test_result': result,
+        'message': 'This tests the emotion detection with a neutral gray image'
     })
 
 @app.route('/api/contact', methods=['POST'])
@@ -465,7 +705,7 @@ def login():
     user = User.query.filter_by(username=username).first()
 
     if user and user.check_password(password):
-        login_user(user) # Log in the user using Flask-Login
+        login_user(user, remember=True) # Log in the user using Flask-Login with remember=True
         return jsonify({'message': 'Login successful!', 'user': {'username': user.username, 'email': user.email}}), 200
     else:
         return jsonify({'error': 'Invalid username or password'}), 401
@@ -481,6 +721,13 @@ def logout():
 @login_required
 @cross_origin(origins="http://localhost:3000", methods=["GET", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def get_current_user():
+    return jsonify({'user': {'username': current_user.username, 'email': current_user.email}}), 200
+
+@app.route('/api/refresh_session', methods=['POST'])
+@login_required
+@cross_origin(origins="http://localhost:3000", methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
+def refresh_session():
+    # Simply return the current user - Flask-Login will handle session refresh
     return jsonify({'user': {'username': current_user.username, 'email': current_user.email}}), 200
 
 # New endpoint to get user's service request history
