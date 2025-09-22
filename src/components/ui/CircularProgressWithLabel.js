@@ -9,6 +9,9 @@ function resolveColorSx(color) {
 }
 
 function CircularProgressWithLabel({ value, label, color = 'primary', size = 80 }) {
+  const displayLabel = typeof label === 'string' && label.length > 0
+    ? label
+    : `${Math.round(Number.isFinite(value) ? value : 0)}%`;
   return (
     <Box sx={{ position: 'relative', display: 'inline-flex' }}>
       <CircularProgress
@@ -37,7 +40,7 @@ function CircularProgressWithLabel({ value, label, color = 'primary', size = 80 
           color="text.primary"
           sx={{ fontWeight: 700 }}
         >
-          {label}
+          {displayLabel}
         </Typography>
       </Box>
     </Box>

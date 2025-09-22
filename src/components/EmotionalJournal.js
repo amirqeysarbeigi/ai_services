@@ -31,23 +31,23 @@ import CircularProgressWithLabel from './ui/CircularProgressWithLabel';
 const MotionPaper = motion(Paper);
 const MotionCard = motion(Card);
 
-// Emotion-based prompts
+// Emotion-based prompts (keys aligned with backend FER output)
 const emotionPrompts = {
   happy: "You seem happy today! What's making you smile? What brought joy to your day?",
   sad: "I notice you might be feeling down. What's on your mind? How can you take care of yourself today?",
   angry: "It looks like you might be feeling frustrated or angry. What's bothering you? How can you work through these feelings?",
-  surprised: "You seem surprised! What unexpected thing happened today? How did it make you feel?",
+  surprise: "You seem surprised! What unexpected thing happened today? How did it make you feel?",
   fear: "I sense some worry or fear. What's concerning you? Remember, it's okay to feel this way.",
   disgust: "Something seems to be bothering you. What's on your mind? How can you address these feelings?",
   neutral: "You have a calm, thoughtful expression. What's been on your mind lately? How are you feeling today?"
 };
 
-// Emotion colors and icons
+// Emotion colors and icons (keys aligned with backend FER output)
 const emotionStyles = {
   happy: { color: '#4CAF50', icon: '😊', bgColor: 'rgba(76, 175, 80, 0.1)' },
   sad: { color: '#2196F3', icon: '😢', bgColor: 'rgba(33, 150, 243, 0.1)' },
   angry: { color: '#F44336', icon: '😠', bgColor: 'rgba(244, 67, 54, 0.1)' },
-  surprised: { color: '#FF9800', icon: '😲', bgColor: 'rgba(255, 152, 0, 0.1)' },
+  surprise: { color: '#FF9800', icon: '😲', bgColor: 'rgba(255, 152, 0, 0.1)' },
   fear: { color: '#9C27B0', icon: '😨', bgColor: 'rgba(156, 39, 176, 0.1)' },
   disgust: { color: '#795548', icon: '🤢', bgColor: 'rgba(121, 85, 72, 0.1)' },
   neutral: { color: '#607D8B', icon: '😐', bgColor: 'rgba(96, 125, 139, 0.1)' }

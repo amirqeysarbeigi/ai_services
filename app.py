@@ -203,24 +203,70 @@ def compare_faces(features1, features2):
 def detect_emotion(image):
     """Use FER model for emotion detection"""
     try:
-        # Convert the image from BGR (OpenCV's default) to RGB (required by FER)
-        image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-        
-        # Initialize the FER emotion detector
-        detector = FER()
+        # 1) Detect faces and crop the most confident/largest face for better accuracy
+        faces = detect_faces(image)
 
-        # Detect emotions in the image
+        def crop_face(img, faces_tuple):
+            if not faces_tuple or faces_tuple[1] is None or len(faces_tuple[1]) == 0:
+                return None
+            detections = faces_tuple[1]
+            # Choose face: prefer highest score if available, else largest area
+            best_idx = 0
+            best_key = -1.0
+            for idx, det in enumerate(detections):
+                x, y, w, h = det[:4]
+                score = det[4] if len(det) > 4 else 1.0
+                key = float(score) * float(w * h)
+                if key > best_key:
+                    best_key = key
+                    best_idx = idx
+            x, y, w, h = detections[best_idx][:4]
+            # Pad bbox slightly
+            pad = 0.2
+            x0 = max(int(x - w * pad), 0)
+            y0 = max(int(y - h * pad), 0)
+            x1 = min(int(x + w * (1 + pad)), img.shape[1])
+            y1 = min(int(y + h * (1 + pad)), img.shape[0])
+            if x1 <= x0 or y1 <= y0:
+                return None
+            return img[y0:y1, x0:x1]
+
+        face_roi_bgr = crop_face(image, faces)
+        target_bgr = face_roi_bgr if face_roi_bgr is not None else image
+
+        # Convert BGR -> RGB for FER
+        image_rgb = cv2.cvtColor(target_bgr, cv2.COLOR_BGR2RGB)
+
+        # 2) Initialize FER without its own face detector; we already cropped
+        detector = FER(mtcnn=False)
+
+        # Prefer top_emotion for simplicity
         emotion, score = detector.top_emotion(image_rgb)
-        
-        if emotion:
+
+        all_emotions = None
+        # Try to get full emotion distribution using detect_emotions (available in FER)
+        try:
+            detections = detector.detect_emotions(image_rgb)
+            if detections and isinstance(detections, list):
+                emotions_map = detections[0].get('emotions') if isinstance(detections[0], dict) else None
+                if isinstance(emotions_map, dict) and emotions_map:
+                    all_emotions = emotions_map
+                    if not emotion:
+                        emotion = max(emotions_map, key=emotions_map.get)
+                        score = emotions_map[emotion]
+        except Exception:
+            pass
+
+        if emotion and score is not None:
             print(f"Detected emotion: {emotion} with confidence score: {score:.2f}")
-            return {
+            result = {
                 'emotion': emotion,
-                'confidence': score,
-                'all_emotions': dict(detector.analyze(image_rgb))
+                'confidence': float(score)
             }
-        else:
-            return None
+            if isinstance(all_emotions, dict):
+                result['all_emotions'] = all_emotions
+            return result
+        return None
     
     except Exception as e:
         print(f"Error in emotion detection: {str(e)}")
