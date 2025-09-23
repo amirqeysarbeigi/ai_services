@@ -1,5 +1,5 @@
 from flask import Flask, request, jsonify
-from flask_cors import cross_origin
+from flask_cors import cross_origin, CORS
 from flask_mail import Mail, Message
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager, UserMixin, login_user, logout_user, login_required, current_user
@@ -20,6 +20,13 @@ app = Flask(__name__)
 # Flask-SQLAlchemy configuration
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///site.db' # Using SQLite database
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+# Cookie/session settings for cross-origin dev (localhost/127.0.0.1)
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = False
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['REMEMBER_COOKIE_SAMESITE'] = 'Lax'
+app.config['REMEMBER_COOKIE_SECURE'] = False
+app.config['REMEMBER_COOKIE_HTTPONLY'] = True
 db = SQLAlchemy(app)
 
 # Flask-Login configuration
@@ -29,9 +36,20 @@ login_manager = LoginManager()
 login_manager.init_app(app)
 login_manager.login_view = 'login' # Optional: Set the login route
 
+# CORS configuration for API routes
+CORS(app, resources={r"/api/*": {
+    "origins": ["http://localhost:3000", "http://127.0.0.1:3000"],
+    "supports_credentials": True
+}})
+
 @login_manager.user_loader
 def load_user(user_id):
     return User.query.get(int(user_id))
+
+# Return JSON instead of redirect when unauthorized (prevents CORS/network errors)
+@login_manager.unauthorized_handler
+def unauthorized():
+    return jsonify({'error': 'Unauthorized'}), 401
 
 # Database Models
 
@@ -426,7 +444,7 @@ def get_journal_entries():
 
 @app.route('/api/face-detection', methods=['POST'])
 @login_required
-@cross_origin(origins="http://localhost:3000", methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
+@cross_origin(origins=["http://localhost:3000", "http://127.0.0.1:3000"], methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def face_detection():
     try:
         print("Received face detection request")
@@ -524,7 +542,7 @@ def face_detection():
 
 @app.route('/api/voice-clone', methods=['POST'])
 @login_required
-@cross_origin(origins="http://localhost:3000", methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
+@cross_origin(origins=["http://localhost:3000", "http://127.0.0.1:3000"], methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def voice_clone():
     if not tts_manager.is_available():
         # Log error if user is logged in and TTS is unavailable
@@ -640,7 +658,7 @@ def voice_clone():
 # Add a new endpoint specifically for TTS
 @app.route('/api/tts', methods=['POST'])
 @login_required
-@cross_origin(origins="http://localhost:3000", methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
+@cross_origin(origins=["http://localhost:3000", "http://127.0.0.1:3000"], methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def text_to_speech():
     # This is an alias for the voice-clone endpoint for better API naming
     return voice_clone()

@@ -72,6 +72,7 @@ function FaceDetection() {
       const response = await fetch('http://localhost:5000/api/face-detection', {
         method: 'POST',
         body: formData,
+        credentials: 'include',
       });
 
       if (!response.ok) {
