@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Container,
   Typography,
@@ -6,62 +6,154 @@ import {
   CircularProgress,
   Alert,
   Snackbar,
-  Paper,
-  List,
-  ListItem,
-  ListItemText,
-  Divider
+  Grid,
+  Stack,
+  Card,
+  CardHeader,
+  CardContent,
+  Avatar,
+  LinearProgress,
+  Chip,
+  Button
 } from '@mui/material';
+import InsightsIcon from '@mui/icons-material/Insights';
+import HistoryIcon from '@mui/icons-material/History';
+import FaceRetouchingNaturalIcon from '@mui/icons-material/FaceRetouchingNatural';
+import RecordVoiceOverIcon from '@mui/icons-material/RecordVoiceOver';
+import PsychologyIcon from '@mui/icons-material/Psychology';
 import { motion } from 'framer-motion';
 
 const MotionBox = motion(Box);
 
 function HistoryPage() {
-  const [history, setHistory] = useState([]);
+  const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [snackbar, setSnackbar] = useState({
     open: false,
     message: '',
     severity: 'error',
   });
+  const [visibleCount, setVisibleCount] = useState(10);
+  const [older, setOlder] = useState([]);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
-    const fetchHistory = async () => {
+    const fetchReport = async () => {
       try {
-        const response = await fetch('http://localhost:5000/api/history', {
+        const response = await fetch('http://localhost:5000/api/reports/today', {
           method: 'GET',
-          headers: {
-            'Content-Type': 'application/json',
-            // Include credentials (like cookies) for Flask-Login
-            'Access-Control-Allow-Credentials': 'true'
-          },
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
         });
-
         const data = await response.json();
-
         if (!response.ok) {
-          throw new Error(data.error || 'Failed to fetch history');
+          throw new Error(data.error || "Failed to fetch today's report");
         }
-
-        setHistory(data);
-
+        setReport(data);
       } catch (error) {
-        console.error('Error fetching history:', error);
-        setSnackbar({
-          open: true,
-          message: error.message || 'Failed to load history.',
-          severity: 'error',
-        });
+        console.error("Error fetching today's report:", error);
+        setSnackbar({ open: true, message: error.message || 'Failed to load report.', severity: 'error' });
       } finally {
         setLoading(false);
       }
     };
-
-    fetchHistory();
-  }, []); // Empty dependency array means this runs once on mount
+    fetchReport();
+  }, []);
 
   const handleCloseSnackbar = () => {
     setSnackbar(prev => ({ ...prev, open: false }));
+  };
+
+  const serviceMeta = {
+    'face-detection': { label: 'Face Detection', icon: <FaceRetouchingNaturalIcon />, color: '#1976d2' },
+    'text-to-speech': { label: 'Text to Speech', icon: <RecordVoiceOverIcon />, color: '#9c27b0' },
+    'emotion-detection': { label: 'Emotion Detection', icon: <PsychologyIcon />, color: '#2e7d32' }
+  };
+
+  const prettyService = (service) => serviceMeta[service]?.label || (service || '').replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase());
+
+  const relativeTime = (iso) => {
+    try {
+      const then = new Date(iso);
+      const now = new Date();
+      const diff = Math.floor((now - then) / 1000);
+      if (diff < 60) return `${diff}s ago`;
+      const m = Math.floor(diff / 60);
+      if (m < 60) return `${m}m ago`;
+      const h = Math.floor(m / 60);
+      if (h < 24) return `${h}h ago`;
+      const d = Math.floor(h / 24);
+      return `${d}d ago`;
+    } catch {
+      return new Date(iso).toLocaleString();
+    }
+  };
+
+  const renderStatCard = (title, value, icon, color) => (
+    <Card sx={{ p: 1 }}>
+      <CardHeader
+        avatar={<Avatar sx={{ bgcolor: color }}>{icon}</Avatar>}
+        title={<Typography variant="subtitle2" color="text.secondary">{title}</Typography>}
+      />
+      <CardContent sx={{ pt: 0 }}>
+        <Typography variant="h4" sx={{ fontWeight: 700 }}>{value}</Typography>
+      </CardContent>
+    </Card>
+  );
+
+  const maxCount = useMemo(() => {
+    const items = report?.service_breakdown || [];
+    return items.length ? Math.max(...items.map(s => s.count)) : 1;
+  }, [report]);
+
+  const todayItems = useMemo(() => report?.recent_requests || [], [report]);
+  const combinedItems = useMemo(() => [...todayItems, ...older], [todayItems, older]);
+  const totalAvailable = combinedItems.length;
+
+  const loadMore = async () => {
+    // If we still have unseen today items, just increase visibleCount
+    if (visibleCount < todayItems.length) {
+      setVisibleCount(c => c + 10);
+      return;
+    }
+    // Otherwise fetch older once (idempotent if already fetched some)
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const resp = await fetch('http://localhost:5000/api/history', {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Failed to fetch history');
+      // Build older list: exclude items that are already in todayItems by id and those that are today
+      const startOfToday = new Date();
+      startOfToday.setUTCHours(0,0,0,0);
+      const todayStartIso = startOfToday.toISOString();
+      const todayStartMs = startOfToday.getTime();
+      const todayIds = new Set(todayItems.map(i => i.id));
+      const olderMapped = (data || [])
+        .filter(it => !todayIds.has(it.id))
+        .filter(it => {
+          // keep only items strictly before today UTC
+          try { return new Date(it.timestamp).getTime() < todayStartMs; } catch { return true; }
+        })
+        .sort((a,b) => new Date(b.timestamp) - new Date(a.timestamp))
+        .map(it => ({
+          id: it.id,
+          service_type: it.service_type,
+          timestamp: it.timestamp,
+          preview: (it.result_data || '').slice(0, 200)
+        }));
+      setOlder(prev => prev.length ? [...prev, ...olderMapped.slice(0, 50)] : olderMapped.slice(0, 50));
+      setVisibleCount(c => c + 10);
+    } catch (e) {
+      console.error('Error loading older history:', e);
+      setSnackbar({ open: true, message: e.message || 'Failed to load more.', severity: 'error' });
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   return (
@@ -77,62 +169,125 @@ function HistoryPage() {
           textAlign: 'center',
         }}
       >
-        <Typography variant="h4" component="h1" gutterBottom sx={{ fontWeight: 700 }}>
-          Request History
-        </Typography>
+        <Stack direction="row" spacing={1} justifyContent="center" alignItems="center">
+          <HistoryIcon color="primary" />
+          <Typography variant="h4" component="h1" gutterBottom sx={{ fontWeight: 700 }}>
+            Today’s Activity
+          </Typography>
+        </Stack>
+
+        <Stack direction="row" spacing={1} justifyContent="center" sx={{ mt: 1, mb: 2 }}>
+          <Button
+            variant="outlined"
+            component="a"
+            href="http://localhost:5000/reports/today"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open Today’s Report
+          </Button>
+          <Button variant="text" onClick={() => window.location.reload()}>Refresh</Button>
+        </Stack>
 
         {loading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
             <CircularProgress />
           </Box>
-        ) : history.length === 0 ? (
+        ) : !report ? (
           <Typography variant="body1" color="text.secondary" sx={{ mt: 4 }}>
-            No service requests found yet.
+            No activity found for today.
           </Typography>
         ) : (
-          <Paper elevation={3} sx={{ mt: 4, maxHeight: '500px', overflowY: 'auto' }}>
-            <List>
-              {history.map((item, index) => (
-                <React.Fragment key={item.id || index}>
-                  <ListItem alignItems="flex-start">
-                    <ListItemText
-                      primary={
-                        <Typography
-                          sx={{ display: 'inline' }}
-                          component="span"
-                          variant="subtitle1"
-                          color="text.primary"
-                        >
-                          {item.service_type.replace('-', ' ').toUpperCase()}
+          <Box>
+            {/* Today summary */}
+            <Box sx={{ mb: 4 }}>
+              <Stack direction="row" spacing={1} justifyContent="center" alignItems="center" sx={{ mb: 2 }}>
+                <InsightsIcon color="secondary" />
+                <Typography variant="h5" sx={{ fontWeight: 700 }}>Today’s Summary</Typography>
+              </Stack>
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={6}>
+                  {renderStatCard('Total Today', report.total_requests_today, <HistoryIcon />, '#1976d2')}
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  {renderStatCard('Unique Services', (report.service_breakdown || []).length, <InsightsIcon />, '#2e7d32')}
+                </Grid>
+              </Grid>
+            </Box>
+
+            {/* By Service */}
+            <Grid container spacing={2} sx={{ mb: 2 }}>
+              <Grid item xs={12}>
+                <Card>
+                  <CardHeader title={<Typography variant="subtitle2" color="text.secondary">By Service</Typography>} />
+                  <CardContent>
+                    <Stack spacing={1}>
+                      {(report.service_breakdown || []).length === 0 && (
+                        <Typography variant="body2" color="text.secondary">No activity yet today.</Typography>
+                      )}
+                      {(report.service_breakdown || [])
+                        .slice()
+                        .sort((a, b) => b.count - a.count)
+                        .map(s => {
+                          const meta = serviceMeta[s.service_type] || {};
+                          const pct = maxCount ? Math.round((s.count / maxCount) * 100) : 0;
+                          return (
+                            <Box key={s.service_type}>
+                              <Stack direction="row" justifyContent="space-between">
+                                <Stack direction="row" spacing={1} alignItems="center">
+                                  <Avatar sx={{ width: 24, height: 24, bgcolor: meta.color || 'primary.main' }}>
+                                    {serviceMeta[s.service_type]?.icon || <HistoryIcon fontSize="small" />}
+                                  </Avatar>
+                                  <Typography variant="body2">{prettyService(s.service_type)}</Typography>
+                                </Stack>
+                                <Typography variant="body2">{s.count}</Typography>
+                              </Stack>
+                              <LinearProgress variant="determinate" value={pct} sx={{ height: 8, borderRadius: 1, mt: 0.5 }} />
+                            </Box>
+                          );
+                        })}
+                    </Stack>
+                  </CardContent>
+                </Card>
+              </Grid>
+            </Grid>
+
+            {/* Recent (redacted) */}
+            <Grid container spacing={2}>
+              {combinedItems.slice(0, visibleCount).map((item) => {
+                const meta = serviceMeta[item.service_type] || {};
+                return (
+                  <Grid item xs={12} key={`${item.service_type}-${item.id}`}>
+                    <Card>
+                      <CardHeader
+                        avatar={<Avatar sx={{ bgcolor: meta.color || 'primary.main' }}>{meta.icon || <HistoryIcon />}</Avatar>}
+                        title={<Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{prettyService(item.service_type)}</Typography>}
+                        subheader={`${relativeTime(item.timestamp)} • ${new Date(item.timestamp).toLocaleString()}`}
+                        action={<Chip size="small" label={`#${item.id}`} />}
+                      />
+                      <CardContent sx={{ pt: 0 }}>
+                        <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                          {item.preview || 'No additional details available.'}
                         </Typography>
-                      }
-                      secondary={
-                        <React.Fragment>
-                          <Typography
-                            sx={{ display: 'block' }}
-                            component="span"
-                            variant="body2"
-                            color="text.secondary"
-                          >
-                            Date: {new Date(item.timestamp).toLocaleString()}
-                          </Typography>
-                          <Typography
-                            sx={{ display: 'block' }}
-                            component="span"
-                            variant="body2"
-                            color="text.secondary"
-                          >
-                            Details: {item.result_data ? JSON.stringify(item.result_data, null, 2).substring(0, 200) + '...' : 'N/A'} {/* Display simplified result */}
-                          </Typography>
-                        </React.Fragment>
-                      }
-                    />
-                  </ListItem>
-                  {index < history.length - 1 && <Divider component="li" />}
-                </React.Fragment>
-              ))}
-            </List>
-          </Paper>
+                      </CardContent>
+                    </Card>
+                  </Grid>
+                );
+              })}
+              {combinedItems.length === 0 && (
+                <Grid item xs={12}>
+                  <Typography variant="body2" color="text.secondary">Nothing yet today.</Typography>
+                </Grid>
+              )}
+            </Grid>
+            {combinedItems.length > visibleCount && (
+              <Box sx={{ display: 'flex', justifyContent: 'center', mt: 2 }}>
+                <Button variant="contained" onClick={loadMore} disabled={loadingMore}>
+                  {loadingMore ? 'Loading…' : 'More'}
+                </Button>
+              </Box>
+            )}
+          </Box>
         )}
 
         <Snackbar

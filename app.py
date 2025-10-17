@@ -1,5 +1,6 @@
 from flask import Flask, request, jsonify
 from flask_cors import cross_origin, CORS
+from flask import render_template_string
 from flask_mail import Mail, Message
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager, UserMixin, login_user, logout_user, login_required, current_user
@@ -14,6 +15,7 @@ import cv2
 from pathlib import Path
 from tts_manager import TTSManager
 from fer import FER 
+from datetime import datetime, timedelta
 
 app = Flask(__name__)
 
@@ -819,6 +821,337 @@ def get_request_history():
     except Exception as e:
         print(f"Error fetching request history: {str(e)}")
         return jsonify({'error': 'Failed to fetch request history', 'details': str(e)}), 500
+
+# Usage statistics for current user
+@app.route('/api/history/stats', methods=['GET'])
+@login_required
+@cross_origin(origins=["http://localhost:3000", "http://127.0.0.1:3000"], methods=["GET", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
+def get_request_history_stats():
+    try:
+        # Fetch all user requests
+        requests = ServiceRequest.query.filter_by(user_id=current_user.id).order_by(ServiceRequest.timestamp.desc()).all()
+
+        total_requests = len(requests)
+        by_service = {}
+        last_7_days = 0
+        recent = []
+
+        from datetime import datetime, timedelta
+        seven_days_ago = datetime.utcnow() - timedelta(days=7)
+
+        for req in requests:
+            by_service[req.service_type] = by_service.get(req.service_type, 0) + 1
+            if req.timestamp >= seven_days_ago:
+                last_7_days += 1
+            if len(recent) < 10:
+                recent.append({
+                    'id': req.id,
+                    'service_type': req.service_type,
+                    'timestamp': req.timestamp.isoformat(),
+                    'preview': (req.result_data or '')[:160]
+                })
+
+        # Convert service counts to list for frontend
+        service_breakdown = [
+            { 'service_type': k, 'count': v }
+            for k, v in sorted(by_service.items(), key=lambda x: x[0])
+        ]
+
+        return jsonify({
+            'total_requests': total_requests,
+            'requests_last_7_days': last_7_days,
+            'service_breakdown': service_breakdown,
+            'recent_requests': recent
+        }), 200
+
+    except Exception as e:
+        print(f"Error computing request history stats: {str(e)}")
+        return jsonify({'error': 'Failed to compute history statistics', 'details': str(e)}), 500
+
+@app.route('/api/reports/today', methods=['GET'])
+@login_required
+@cross_origin(origins=["http://localhost:3000", "http://127.0.0.1:3000"], methods=["GET", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
+def get_today_requests_report():
+    try:
+        # Compute start of today (UTC)
+        start_of_today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+
+        # Query today's requests for current user
+        todays_requests = ServiceRequest.query \
+            .filter(ServiceRequest.user_id == current_user.id) \
+            .filter(ServiceRequest.timestamp >= start_of_today) \
+            .order_by(ServiceRequest.timestamp.desc()) \
+            .all()
+
+        # Aggregate
+        by_service = {}
+        recent = []
+        for req in todays_requests:
+            by_service[req.service_type] = by_service.get(req.service_type, 0) + 1
+            recent.append({
+                'id': req.id,
+                'service_type': req.service_type,
+                'timestamp': req.timestamp.isoformat(),
+                # Only show a safe preview, redact sensitive content by truncation
+                'preview': (req.result_data or '')[:160]
+            })
+
+        service_breakdown = [
+            { 'service_type': k, 'count': v }
+            for k, v in sorted(by_service.items(), key=lambda x: x[0])
+        ]
+
+        return jsonify({
+            'total_requests_today': len(todays_requests),
+            'service_breakdown': service_breakdown,
+            'recent_requests': recent
+        }), 200
+
+    except Exception as e:
+        print(f"Error computing today's requests report: {str(e)}")
+        return jsonify({'error': "Failed to compute today's requests", 'details': str(e)}), 500
+
+@app.route('/reports/today', methods=['GET'])
+@login_required
+def today_requests_page():
+    try:
+        # Server-render a user-friendly page using inline template
+        start_of_today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+        todays_requests = ServiceRequest.query \
+            .filter(ServiceRequest.user_id == current_user.id) \
+            .filter(ServiceRequest.timestamp >= start_of_today) \
+            .order_by(ServiceRequest.timestamp.desc()) \
+            .all()
+
+        by_service = {}
+        for req in todays_requests:
+            by_service[req.service_type] = by_service.get(req.service_type, 0) + 1
+
+        # Prepare data for nicer visuals
+        service_items = [
+            { 'service_type': st, 'count': ct }
+            for st, ct in sorted(by_service.items(), key=lambda kv: kv[1], reverse=True)
+        ]
+        chart_max = max([item['count'] for item in service_items], default=1)
+
+        recent_items = [
+            {
+                'id': req.id,
+                'service_type': req.service_type,
+                'timestamp': req.timestamp.isoformat(),
+                'preview': (req.result_data or '')[:200]
+            }
+            for req in todays_requests[:10]  # Show only first 10 initially
+        ]
+
+        html_template = """
+<!doctype html>
+<html lang=\"en\">
+  <head>
+    <meta charset=\"utf-8\">
+    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
+    <title>Today's Activity</title>
+    <style>
+      :root { --fg:#0f172a; --muted:#64748b; --border:#e2e8f0; --bg:#f8fafc; --card:#ffffff; --accent:#6366f1; }
+      * { box-sizing: border-box; }
+      body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; margin: 24px; color: var(--fg); background: var(--bg); }
+      h1 { font-size: 26px; margin: 0 0 6px; }
+      h2 { font-size: 18px; margin: 18px 0 8px; }
+      .muted { color: var(--muted); }
+      .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+      .pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; background: #fff; font-size: 12px; color: var(--muted); }
+      .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
+      @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+      .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 12px 0 16px; }
+      .card { border: 1px solid var(--border); border-radius: 12px; padding: 14px; background: var(--card); box-shadow: 0 1px 2px rgba(2,6,23,0.04); }
+      .stat { display:flex; align-items:center; justify-content: space-between; }
+      .stat .value { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
+      .stat .label { color: var(--muted); font-size: 12px; }
+      .list { display: grid; gap: 10px; }
+      .item { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--card); display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+      .badge { display:inline-flex; align-items:center; gap:6px; padding: 4px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+      .badge.ed { background: #ecfeff; color: #0e7490; }
+      .badge.fd { background: #f0fdf4; color: #15803d; }
+      .badge.tts { background: #eef2ff; color: #4338ca; }
+      .badge.other { background: #fefce8; color: #a16207; }
+      .time { color: var(--muted); font-size: 12px; }
+      .preview { max-width: 100%; white-space: pre-wrap; word-break: break-word; color: #111827; background: #f8fafc; border: 1px dashed var(--border); border-radius: 8px; padding: 8px; }
+      .bar { height: 10px; background: #eef2ff; border-radius: 999px; overflow: hidden; }
+      .bar > span { display:block; height:100%; background: var(--accent); border-radius: 999px; }
+      .service-row { display:grid; grid-template-columns: 1fr auto; gap: 10px; align-items:center; }
+      .footer { margin-top: 20px; font-size: 12px; color: var(--muted); }
+      .more-btn { margin-top: 16px; padding: 8px 16px; background: var(--accent); color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 14px; }
+      .more-btn:hover { background: #4f46e5; }
+      .more-btn:disabled { background: #9ca3af; cursor: not-allowed; }
+      .hidden { display: none; }
+    </style>
+  </head>
+  <body>
+    <div class=\"header\">
+      <div>
+        <h1>Today's Activity</h1>
+        <div class=\"muted\">Only safe previews are shown. Sensitive inputs are redacted.</div>
+      </div>
+      <div class=\"pill\">UTC · {{ now }}</div>
+    </div>
+
+    <div class=\"grid\">
+      <section>
+        <div class=\"cards\">
+          <div class=\"card\">
+            <div class=\"stat\">
+              <div>
+                <div class=\"label\">Total Today</div>
+                <div class=\"value\">{{ total }}</div>
+              </div>
+            </div>
+          </div>
+          <div class=\"card\">
+            <div class=\"stat\">
+              <div>
+                <div class=\"label\">Unique Services</div>
+                <div class=\"value\">{{ unique_services }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <h2>By Service</h2>
+        <div class=\"card\" style=\"padding: 14px;\">
+          <div class=\"list\">
+            {% if service_items|length == 0 %}
+              <div class=\"muted\">No activity yet today.</div>
+            {% else %}
+              {% for s in service_items %}
+              <div class=\"service-row\">
+                <div>
+                  <div style=\"display:flex; align-items:center; justify-content: space-between; gap:8px;\">
+                    <div style=\"font-weight:600;\">{{ s.service_type }}</div>
+                    <div class=\"muted\">{{ s.count }}</div>
+                  </div>
+                  <div class=\"bar\"><span style=\"width: {{ (100 * s.count / chart_max)|round(0, 'floor') }}%;\"></span></div>
+                </div>
+              </div>
+              {% endfor %}
+            {% endif %}
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>Recent (redacted)</h2>
+        <div class=\"list\">
+          {% if recent_items|length == 0 %}
+            <div class=\"muted\">Nothing yet today.</div>
+          {% else %}
+            {% for r in recent_items %}
+            <div class=\"item\">
+              <div>
+                {% set cls = 'other' %}
+                {% if r.service_type == 'emotion-detection' %}{% set cls = 'ed' %}{% endif %}
+                {% if r.service_type == 'face-detection' %}{% set cls = 'fd' %}{% endif %}
+                {% if r.service_type == 'text-to-speech' %}{% set cls = 'tts' %}{% endif %}
+                <div style=\"display:flex; align-items:center; gap:8px; flex-wrap: wrap;\">
+                  <span class=\"badge {{ cls }}\">{{ r.service_type }}</span>
+                  <span class=\"time\">{{ r.timestamp }}</span>
+                </div>
+                <div class=\"preview\" style=\"margin-top:8px;\">{{ r.preview }}</div>
+              </div>
+              <div class=\"muted\">#{{ r.id }}</div>
+            </div>
+            {% endfor %}
+          {% endif %}
+        </div>
+        {% if total > 10 %}
+        <div style=\"text-align: center;\">
+          <button class=\"more-btn\" onclick=\"loadMore()\" id=\"moreBtn\">More</button>
+        </div>
+        {% endif %}
+      </section>
+    </div>
+
+    <div class=\"footer\">Showing recent items from today. Previews are truncated to 200 characters.</div>
+
+    <script>
+      let visibleCount = 10;
+      const totalItems = {{ total }};
+      
+      async function loadMore() {
+        const btn = document.getElementById('moreBtn');
+        if (!btn) return;
+        
+        btn.disabled = true;
+        btn.textContent = 'Loading...';
+        
+        try {
+          const response = await fetch('/api/reports/today', {
+            method: 'GET',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' }
+          });
+          
+          if (!response.ok) throw new Error('Failed to fetch more data');
+          
+          const data = await response.json();
+          const newItems = data.recent_requests.slice(visibleCount, visibleCount + 10);
+          
+          if (newItems.length === 0) {
+            btn.style.display = 'none';
+            return;
+          }
+          
+          const list = document.querySelector('.list');
+          newItems.forEach(item => {
+            const cls = item.service_type === 'emotion-detection' ? 'ed' : 
+                       item.service_type === 'face-detection' ? 'fd' : 
+                       item.service_type === 'text-to-speech' ? 'tts' : 'other';
+            
+            const itemDiv = document.createElement('div');
+            itemDiv.className = 'item';
+            itemDiv.innerHTML = `
+              <div>
+                <div style=\"display:flex; align-items:center; gap:8px; flex-wrap: wrap;\">
+                  <span class=\"badge ${cls}\">${item.service_type}</span>
+                  <span class=\"time\">${item.timestamp}</span>
+                </div>
+                <div class=\"preview\" style=\"margin-top:8px;\">${item.preview || 'No additional details available.'}</div>
+              </div>
+              <div class=\"muted\">#${item.id}</div>
+            `;
+            list.appendChild(itemDiv);
+          });
+          
+          visibleCount += newItems.length;
+          
+          if (visibleCount >= totalItems) {
+            btn.style.display = 'none';
+          } else {
+            btn.disabled = false;
+            btn.textContent = 'More';
+          }
+        } catch (error) {
+          console.error('Error loading more:', error);
+          btn.disabled = false;
+          btn.textContent = 'More';
+        }
+      }
+    </script>
+  </body>
+</html>
+"""
+
+        return render_template_string(
+            html_template,
+            total=len(todays_requests),
+            unique_services=len(by_service.keys()),
+            service_items=service_items,
+            chart_max=chart_max,
+            recent_items=recent_items,
+            now=datetime.utcnow().strftime('%Y-%m-%d %H:%M')
+        )
+    except Exception as e:
+        print(f"Error rendering today's requests page: {str(e)}")
+        return "Failed to render today's requests page.", 500
 
 if __name__ == '__main__':
     app.run(debug=False) 
