@@ -98,12 +98,29 @@ with app.app_context():
     db.create_all()
 
 # Configure Flask-Mail
+def load_email_credentials():
+    """Load email credentials from mail_pass.txt file"""
+    try:
+        with open('mail_pass.txt', 'r') as f:
+            password = f.read().strip().replace(' ', '')  # Remove spaces from app password
+        return password
+    except FileNotFoundError:
+        print("WARNING: mail_pass.txt not found. Email functionality will not work.")
+        return None
+
+# Load email password
+email_password = load_email_credentials()
+print(f"Email password loaded: {'Yes' if email_password else 'No'}")
+if email_password:
+    print(f"Password length: {len(email_password)}")
+    print(f"Password starts with: {email_password[:4]}...")
+
 app.config['MAIL_SERVER'] = 'smtp.gmail.com'
 app.config['MAIL_PORT'] = 587
 app.config['MAIL_USE_TLS'] = True
-app.config['MAIL_USERNAME'] = os.getenv('MAIL_USERNAME', 'your-email@gmail.com')  # Set your email
-app.config['MAIL_PASSWORD'] = os.getenv('MAIL_PASSWORD', 'your-app-password')  # Set your app password
-app.config['MAIL_DEFAULT_SENDER'] = os.getenv('MAIL_USERNAME', 'your-email@gmail.com')
+app.config['MAIL_USERNAME'] = 'amir.gheysarbeygi@gmail.com'  # Your email
+app.config['MAIL_PASSWORD'] = email_password  # App password from file
+app.config['MAIL_DEFAULT_SENDER'] = 'amir.gheysarbeygi@gmail.com'
 
 mail = Mail(app)
 
@@ -711,7 +728,9 @@ def health_check():
         'tts_available': tts_manager.is_available(),
         'face_detection_available': face_detector is not None,
         'face_recognition_available': face_recognizer is not None,
-        'emotion_detection_available': True  # We have our simplified emotion detection
+        'emotion_detection_available': True,  # We have our simplified emotion detection
+        'email_service_available': email_password is not None,
+        'email_password_length': len(email_password) if email_password else 0
     })
 
 @app.route('/api/test-emotion', methods=['GET'])
@@ -730,6 +749,13 @@ def test_emotion():
 @cross_origin(origins="*", methods=["POST", "OPTIONS"], supports_credentials=False)
 def contact():
     try:
+        # Check if email is configured
+        if not email_password:
+            return jsonify({
+                'error': 'Email service is not configured. Please contact the administrator.',
+                'details': 'Email credentials not found'
+            }), 503
+
         data = request.json
         name = data.get('name')
         email = data.get('email')
@@ -738,10 +764,16 @@ def contact():
         if not all([name, email, message]):
             return jsonify({'error': 'All fields are required'}), 400
 
+        # Validate email format
+        import re
+        email_pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+        if not re.match(email_pattern, email):
+            return jsonify({'error': 'Please enter a valid email address'}), 400
+
         # Create email message
         msg = Message(
             subject=f'New Contact Form Submission from {name}',
-            recipients=[app.config['MAIL_USERNAME']],  # Send to yourself
+            recipients=['amir.gheysarbeygi@gmail.com'],  # Send to your email
             body=f'''
             Name: {name}
             Email: {email}
@@ -754,6 +786,7 @@ def contact():
 
         # Send email
         mail.send(msg)
+        print(f"Contact form email sent successfully from {email}")
 
         return jsonify({
             'success': True,
@@ -1191,4 +1224,4 @@ def today_requests_page():
         return "Failed to render today's requests page.", 500
 
 if __name__ == '__main__':
-    app.run(debug=False) 
+    app.run(debug=False)
