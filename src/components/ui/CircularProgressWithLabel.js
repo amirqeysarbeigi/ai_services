@@ -35,10 +35,10 @@ function CircularProgressWithLabel({ value, label, color = 'primary', size = 80 
         }}
       >
         <Typography
-          variant="h6"
+          variant="body2"
           component="div"
           color="text.primary"
-          sx={{ fontWeight: 700 }}
+          sx={{ fontWeight: 700, fontSize: '0.8rem' }}
         >
           {displayLabel}
         </Typography>

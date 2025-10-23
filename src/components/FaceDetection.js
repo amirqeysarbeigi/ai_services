@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Container,
   Typography,
@@ -28,9 +28,35 @@ function FaceDetection() {
   const [image2, setImage2] = useState(null);
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [dailyRequests, setDailyRequests] = useState(0);
+  const [loadingRequests, setLoadingRequests] = useState(true);
 
-  // Simulate daily requests
-  const dailyRequests = 42;
+  // Fetch today's requests on component mount
+  useEffect(() => {
+    const fetchTodaysRequests = async () => {
+      try {
+        const response = await fetch('http://localhost:5000/api/reports/today', {
+          method: 'GET',
+          credentials: 'include',
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          setDailyRequests(data.total_requests_today || 0);
+        } else {
+          console.error('Failed to fetch today\'s requests');
+          setDailyRequests(0);
+        }
+      } catch (error) {
+        console.error('Error fetching today\'s requests:', error);
+        setDailyRequests(0);
+      } finally {
+        setLoadingRequests(false);
+      }
+    };
+
+    fetchTodaysRequests();
+  }, []);
 
   const handleImageUpload = (event, setImage) => {
     const file = event.target.files[0];
@@ -82,6 +108,9 @@ function FaceDetection() {
 
       const data = await response.json();
       setResult(data);
+      
+      // Update today's requests count after successful comparison
+      setDailyRequests(prev => prev + 1);
     } catch (error) {
       console.error('Error comparing faces:', error);
       setResult({
@@ -199,7 +228,7 @@ function FaceDetection() {
         <Box sx={{ display: 'flex', justifyContent: 'center', mb: 2 }}>
           <Chip
             icon={<InsightsIcon />}
-            label={`Today's Requests: ${dailyRequests}`}
+            label={loadingRequests ? "Loading..." : `Today's Requests: ${dailyRequests}`}
             color="primary"
             sx={{ fontWeight: 600, fontSize: '1.1rem', px: 2, py: 1, borderRadius: 2, boxShadow: 2 }}
           />

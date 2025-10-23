@@ -99,15 +99,16 @@ function Home() {
           </Box>
 
           {/* Features Grid */}
-          <Grid container spacing={4} justifyContent="center">
+          <Grid container spacing={4} justifyContent="center" alignItems="stretch">
             {features.map((feature, index) => (
-              <Grid item xs={12} sm={8} md={4} key={feature.title}>
+              <Grid item xs={12} sm={6} md={4} key={feature.title}>
                 <MotionCard
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, delay: index * 0.2 }}
                   sx={{
                     height: '100%',
+                    minHeight: '400px',
                     display: 'flex',
                     flexDirection: 'column',
                     borderRadius: 4,
@@ -135,7 +136,7 @@ function Home() {
                   >
                     {React.cloneElement(feature.icon, { sx: { ...feature.icon.props.sx, color: feature.accentColor } })}
                   </CardMedia>
-                  <CardContent sx={{ flexGrow: 1, textAlign: 'center' }}>
+                  <CardContent sx={{ flexGrow: 1, textAlign: 'center', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                     <Typography gutterBottom variant="h4" component="h2" sx={{ fontWeight: 700 }}>
                       {feature.title}
                     </Typography>
@@ -152,7 +153,7 @@ function Home() {
                       size="large"
                       fullWidth
                       sx={{
-                        mt: 2,
+                        mt: 'auto',
                         fontWeight: 600,
                         fontSize: '1.1rem',
                         background: theme.palette.primary.main,
