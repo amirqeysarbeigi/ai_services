@@ -23,6 +23,7 @@ import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import StopIcon from '@mui/icons-material/Stop';
 import AudiotrackIcon from '@mui/icons-material/Audiotrack';
+import DownloadIcon from '@mui/icons-material/Download';
 import WaveformSVG from './ui/WaveformSVG';
 
 const MotionPaper = motion(Paper);
@@ -41,6 +42,7 @@ function TextToSpeech() {
   const [audioElement, setAudioElement] = useState(null);
   const [error, setError] = useState(null);
   const [isBackendAvailable, setIsBackendAvailable] = useState(false);
+  const [downloadInfo, setDownloadInfo] = useState(null);
 
   // Check backend health on component mount with retry logic
   useEffect(() => {
@@ -143,10 +145,18 @@ function TextToSpeech() {
       // Convert base64 audio to blob URL
       const audioBlob = new Blob(
         [new Uint8Array([...atob(data.audio)].map(char => char.charCodeAt(0)))],
-        { type: 'audio/wav' }
+        { type: 'audio/mp3' }
       );
       const url = URL.createObjectURL(audioBlob);
       setAudioUrl(url);
+      
+      // Store download info
+      if (data.download_info) {
+        setDownloadInfo({
+          ...data.download_info,
+          blob: audioBlob
+        });
+      }
       
       // Create new audio element
       const audio = new Audio(url);
@@ -180,6 +190,19 @@ function TextToSpeech() {
       audioElement.play();
     }
     setIsPlaying(!isPlaying);
+  };
+
+  const handleDownload = () => {
+    if (!downloadInfo || !downloadInfo.blob) return;
+    
+    const url = URL.createObjectURL(downloadInfo.blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = downloadInfo.filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -276,9 +299,8 @@ function TextToSpeech() {
                   },
                 }}
               >
-                <MenuItem value="af_heart"><AudiotrackIcon sx={{ mr: 1, color: 'primary.main' }} />English (Default)</MenuItem>
+                <MenuItem value="af_heart"><AudiotrackIcon sx={{ mr: 1, color: 'primary.main' }} />English (American)</MenuItem>
                 <MenuItem value="en_GB"><AudiotrackIcon sx={{ mr: 1, color: 'secondary.main' }} />English (British)</MenuItem>
-                <MenuItem value="en_AU"><AudiotrackIcon sx={{ mr: 1, color: 'success.main' }} />English (Australian)</MenuItem>
               </Select>
             </FormControl>
             <Button
@@ -352,6 +374,29 @@ function TextToSpeech() {
                       {isPlaying ? <StopIcon fontSize="large" /> : <PlayArrowIcon fontSize="large" />}
                     </IconButton>
                   </Tooltip>
+                  
+                  {downloadInfo && (
+                    <Tooltip title={`Download ${downloadInfo.filename}`}>
+                      <IconButton
+                        color="secondary"
+                        size="large"
+                        onClick={handleDownload}
+                        sx={{
+                          background: 'rgba(0,0,0,0.05)',
+                          borderRadius: 2,
+                          boxShadow: 1,
+                          '&:hover': {
+                            background: theme.palette.secondary.main,
+                            color: 'white',
+                          },
+                          transition: 'all 0.2s',
+                        }}
+                      >
+                        <DownloadIcon fontSize="large" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                  
                   <audio src={audioUrl} style={{ display: 'none' }} />
                 </Stack>
               </>

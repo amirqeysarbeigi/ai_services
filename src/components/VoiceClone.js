@@ -18,6 +18,7 @@ import { motion } from 'framer-motion';
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import StopIcon from '@mui/icons-material/Stop';
+import DownloadIcon from '@mui/icons-material/Download';
 
 const MotionPaper = motion(Paper);
 
@@ -35,6 +36,7 @@ function TextToSpeech() {
   const [audioElement, setAudioElement] = useState(null);
   const [error, setError] = useState(null);
   const [isBackendAvailable, setIsBackendAvailable] = useState(false);
+  const [downloadInfo, setDownloadInfo] = useState(null);
 
   // Check backend health on component mount with retry logic
   useEffect(() => {
@@ -137,10 +139,18 @@ function TextToSpeech() {
       // Convert base64 audio to blob URL
       const audioBlob = new Blob(
         [new Uint8Array([...atob(data.audio)].map(char => char.charCodeAt(0)))],
-        { type: 'audio/wav' }
+        { type: 'audio/mp3' }
       );
       const url = URL.createObjectURL(audioBlob);
       setAudioUrl(url);
+      
+      // Store download info
+      if (data.download_info) {
+        setDownloadInfo({
+          ...data.download_info,
+          blob: audioBlob
+        });
+      }
       
       // Create new audio element
       const audio = new Audio(url);
@@ -174,6 +184,19 @@ function TextToSpeech() {
       audioElement.play();
     }
     setIsPlaying(!isPlaying);
+  };
+
+  const handleDownload = () => {
+    if (!downloadInfo || !downloadInfo.blob) return;
+    
+    const url = URL.createObjectURL(downloadInfo.blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = downloadInfo.filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -239,9 +262,8 @@ function TextToSpeech() {
                 label="Voice"
                 onChange={(e) => setVoice(e.target.value)}
               >
-                <MenuItem value="af_heart">English (Default)</MenuItem>
+                <MenuItem value="af_heart">English (American)</MenuItem>
                 <MenuItem value="en_GB">English (British)</MenuItem>
-                <MenuItem value="en_AU">English (Australian)</MenuItem>
               </Select>
             </FormControl>
             
@@ -302,15 +324,27 @@ function TextToSpeech() {
                   <Typography variant="body1" gutterBottom>
                     Your audio is ready to play
                   </Typography>
-                  <Button
-                    variant="contained"
-                    color="secondary"
-                    onClick={handlePlayPause}
-                    startIcon={isPlaying ? <StopIcon /> : <PlayArrowIcon />}
-                    sx={{ mt: 2 }}
-                  >
-                    {isPlaying ? 'Pause' : 'Play'}
-                  </Button>
+                  <Box sx={{ display: 'flex', gap: 2, justifyContent: 'center', mt: 2 }}>
+                    <Button
+                      variant="contained"
+                      color="secondary"
+                      onClick={handlePlayPause}
+                      startIcon={isPlaying ? <StopIcon /> : <PlayArrowIcon />}
+                    >
+                      {isPlaying ? 'Pause' : 'Play'}
+                    </Button>
+                    
+                    {downloadInfo && (
+                      <Button
+                        variant="outlined"
+                        color="primary"
+                        onClick={handleDownload}
+                        startIcon={<DownloadIcon />}
+                      >
+                        Download
+                      </Button>
+                    )}
+                  </Box>
                 </Box>
               ) : (
                 <Typography color="text.secondary" variant="body1">

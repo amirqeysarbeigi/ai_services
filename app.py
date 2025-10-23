@@ -575,8 +575,8 @@ def voice_clone():
         if not text_to_speak:
             return jsonify({'error': 'No text provided'}), 400
             
-        # Create temporary file for output
-        output_path = tempfile.mktemp(suffix='.wav')
+        # Create temporary file for output (MP3 format)
+        output_path = tempfile.mktemp(suffix='.mp3')
         
         try:
             # Generate speech
@@ -601,18 +601,50 @@ def voice_clone():
                      print(f"Error logging TTS generation error: {str(log_error)}")
                      db.session.rollback()
 
+            # Provide more helpful error messages
+            error_message = "Failed to generate speech"
+            if "TTS model is not available" in str(tts_error):
+                error_message = "TTS service is currently unavailable. Please try again later."
+            elif "Text cannot be empty" in str(tts_error):
+                error_message = "Please enter some text to convert to speech."
+            elif "Text is too long" in str(tts_error):
+                error_message = "Text is too long. Please use shorter text (max 1000 characters)."
+            elif "voice parameter failed" in str(tts_error).lower():
+                error_message = "Voice selection issue. Please try with a different voice option."
+            else:
+                error_message = f"TTS generation failed: {str(tts_error)}"
+
             return jsonify({
-                'error': 'Failed to generate speech',
+                'error': error_message,
                 'details': str(tts_error)
             }), 500
         
+        # Check if the file actually exists and get its real extension
+        actual_file_path = output_path
+        file_extension = 'mp3'
+        
+        if not os.path.exists(output_path):
+            # If MP3 conversion failed, check for WAV file
+            wav_path = output_path.replace('.mp3', '.wav')
+            if os.path.exists(wav_path):
+                actual_file_path = wav_path
+                file_extension = 'wav'
+            else:
+                raise Exception("Generated audio file not found")
+        
         # Read the generated audio and encode as base64
-        with open(output_path, 'rb') as f:
+        with open(actual_file_path, 'rb') as f:
             audio_data = f.read()
             audio_base64 = base64.b64encode(audio_data).decode('utf-8')
             
-        # Clean up temporary file
-        if os.path.exists(output_path):
+        # Get file info for download
+        file_size = len(audio_data)
+        
+        # Clean up temporary files
+        if os.path.exists(actual_file_path):
+            os.unlink(actual_file_path)
+        # Also clean up the original output path if it's different
+        if actual_file_path != output_path and os.path.exists(output_path):
             os.unlink(output_path)
 
         # Log the successful request if user is logged in
@@ -632,7 +664,12 @@ def voice_clone():
 
         return jsonify({
             'audio': audio_base64,
-            'success': True
+            'success': True,
+            'download_info': {
+                'filename': f'tts_audio_{datetime.now().strftime("%Y%m%d_%H%M%S")}.{file_extension}',
+                'size': file_size,
+                'format': file_extension.upper()
+            }
         })
             
     except Exception as e:

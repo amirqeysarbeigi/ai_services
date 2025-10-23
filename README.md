@@ -16,7 +16,7 @@ A full-stack web application providing AI-powered services:
 
 ### Text-to-Speech
 - Convert any text to natural-sounding speech
-- Multiple voice options (Default, British, Australian)
+- Multiple voice options (American, British)
 - Real-time audio playback in the browser
 - High-quality audio generation using Kokoro TTS model
 
@@ -56,6 +56,11 @@ pip install -r requirements.txt
 
 # Install JS dependencies
 npm install
+
+# Install ffmpeg for MP3 conversion (optional, for download functionality)
+# Windows: Download from https://ffmpeg.org/download.html
+# macOS: brew install ffmpeg
+# Ubuntu/Debian: sudo apt install ffmpeg
 ```
 
 ## Usage
