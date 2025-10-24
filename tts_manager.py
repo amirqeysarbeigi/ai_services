@@ -28,6 +28,11 @@ class TTSManager:
             model_path = os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub", "models--hexgrad--Kokoro-82M")
             logger.info(f"Using model path: {model_path}")
             
+            # Check if model exists, if not, try to download it
+            if not os.path.exists(model_path):
+                logger.warning("TTS model not found in cache. Attempting to download...")
+                self._download_model_if_needed()
+            
             # Initialize pipelines for different language codes
             language_codes = ['a', 'b']  # American English, British English
             
@@ -61,6 +66,36 @@ class TTSManager:
             logger.error(f"Failed to initialize TTS manager: {str(e)}")
             self.pipeline = None
     
+    def _download_model_if_needed(self):
+        """Download the TTS model if it's not available locally."""
+        try:
+            logger.info("Attempting to download Kokoro TTS model...")
+            
+            # Try to initialize a pipeline to trigger download
+            pipeline = KPipeline(
+                lang_code='a',  # American English
+                repo_id='hexgrad/Kokoro-82M'
+            )
+            
+            # Test with a simple text to ensure download completes
+            test_text = "Test"
+            generator = pipeline(test_text, voice='af_heart')
+            
+            # Process a few chunks to complete the download
+            chunk_count = 0
+            for gs, ps, audio_chunk in generator:
+                chunk_count += 1
+                if chunk_count >= 2:  # Just process a couple of chunks
+                    break
+            
+            logger.info("TTS model download completed successfully")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Failed to download TTS model: {str(e)}")
+            logger.error("Please run 'python download_models.py' to download the model manually")
+            return False
+
     def _process_audio_chunk(self, audio_chunk):
         """Process an audio chunk and convert it to numpy array."""
         try:
