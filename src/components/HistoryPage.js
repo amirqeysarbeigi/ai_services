@@ -40,19 +40,58 @@ function HistoryPage() {
   useEffect(() => {
     const fetchReport = async () => {
       try {
-        const response = await fetch('http://localhost:5000/api/reports/today', {
+        // Fetch user-specific all-time history
+        const response = await fetch('http://localhost:5000/api/history', {
           method: 'GET',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
         });
         const data = await response.json();
         if (!response.ok) {
-          throw new Error(data.error || "Failed to fetch today's report");
+          throw new Error(data.error || "Failed to fetch history");
         }
-        setReport(data);
+        
+        // Process the history data to match the expected format
+        const today = new Date();
+        today.setUTCHours(0, 0, 0, 0);
+        const todayStartMs = today.getTime();
+        
+        const historyData = data || [];
+        const todaysRequests = historyData.filter(item => {
+          try {
+            return new Date(item.timestamp).getTime() >= todayStartMs;
+          } catch {
+            return false;
+          }
+        });
+        
+        // Aggregate today's requests
+        const by_service = {};
+        const recent = [];
+        
+        todaysRequests.forEach(req => {
+          by_service[req.service_type] = (by_service[req.service_type] || 0) + 1;
+          recent.push({
+            id: req.id,
+            service_type: req.service_type,
+            timestamp: req.timestamp,
+            preview: (req.result_data || '').slice(0, 160)
+          });
+        });
+        
+        const service_breakdown = Object.keys(by_service).map(k => ({
+          service_type: k,
+          count: by_service[k]
+        })).sort((a, b) => a.service_type.localeCompare(b.service_type));
+        
+        setReport({
+          total_requests_today: todaysRequests.length,
+          service_breakdown: service_breakdown,
+          recent_requests: recent
+        });
       } catch (error) {
-        console.error("Error fetching today's report:", error);
-        setSnackbar({ open: true, message: error.message || 'Failed to load report.', severity: 'error' });
+        console.error("Error fetching history:", error);
+        setSnackbar({ open: true, message: error.message || 'Failed to load history.', severity: 'error' });
       } finally {
         setLoading(false);
       }
@@ -127,18 +166,11 @@ function HistoryPage() {
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Failed to fetch history');
-      // Build older list: exclude items that are already in todayItems by id and those that are today
-      const startOfToday = new Date();
-      startOfToday.setUTCHours(0,0,0,0);
-      const todayStartIso = startOfToday.toISOString();
-      const todayStartMs = startOfToday.getTime();
+      
+      // Build older list: exclude items that are already in todayItems by id
       const todayIds = new Set(todayItems.map(i => i.id));
       const olderMapped = (data || [])
         .filter(it => !todayIds.has(it.id))
-        .filter(it => {
-          // keep only items strictly before today UTC
-          try { return new Date(it.timestamp).getTime() < todayStartMs; } catch { return true; }
-        })
         .sort((a,b) => new Date(b.timestamp) - new Date(a.timestamp))
         .map(it => ({
           id: it.id,

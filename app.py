@@ -946,9 +946,8 @@ def get_today_requests_report():
         # Compute start of today (UTC)
         start_of_today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
 
-        # Query today's requests for current user
+        # Query today's requests from ALL users
         todays_requests = ServiceRequest.query \
-            .filter(ServiceRequest.user_id == current_user.id) \
             .filter(ServiceRequest.timestamp >= start_of_today) \
             .order_by(ServiceRequest.timestamp.desc()) \
             .all()
@@ -988,7 +987,6 @@ def today_requests_page():
         # Server-render a user-friendly page using inline template
         start_of_today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
         todays_requests = ServiceRequest.query \
-            .filter(ServiceRequest.user_id == current_user.id) \
             .filter(ServiceRequest.timestamp >= start_of_today) \
             .order_by(ServiceRequest.timestamp.desc()) \
             .all()
