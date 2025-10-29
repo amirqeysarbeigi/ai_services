@@ -14,10 +14,12 @@ import base64
 import cv2
 from pathlib import Path
 from tts_manager import TTSManager
-from fer import FER 
+from fer import FER
 from datetime import datetime, timedelta
 
 app = Flask(__name__)
+
+app.config['MAX_CONTENT_LENGTH'] = 20 * 1024 * 1024  # 20 MB
 
 # Flask-SQLAlchemy configuration
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///site.db' # Using SQLite database
@@ -40,7 +42,7 @@ login_manager.login_view = 'login' # Optional: Set the login route
 
 # CORS configuration for API routes
 CORS(app, resources={r"/api/*": {
-    "origins": ["http://localhost:3000", "http://127.0.0.1:3000"],
+    "origins": ["https://amirqeysarbeigi.ir", "https://www.amirqeysarbeigi.ir"],
     "supports_credentials": True
 }})
 
@@ -89,7 +91,7 @@ class JournalEntry(db.Model):
     emotion_confidence = db.Column(db.Float, nullable=False)
     entry_text = db.Column(db.Text, nullable=False)
     timestamp = db.Column(db.DateTime, default=db.func.now())
-    
+
     def __repr__(self):
         return f"JournalEntry('{self.emotion}', '{self.timestamp}')"
 
@@ -168,13 +170,13 @@ def preprocess_image(img):
     # Resize large images while maintaining aspect ratio
     max_dimension = 1500
     height, width = img.shape[:2]
-    
+
     if height > max_dimension or width > max_dimension:
         scale = max_dimension / max(height, width)
         new_width = int(width * scale)
         new_height = int(height * scale)
         img = cv2.resize(img, (new_width, new_height), interpolation=cv2.INTER_AREA)
-    
+
     return img
 
 def detect_faces(image):
@@ -208,10 +210,10 @@ def detect_faces(image):
 def extract_features(image, faces):
     if face_recognizer is None:
         raise Exception("Face recognizer model not loaded")
-    
+
     if faces[1] is None or len(faces[1]) == 0:
         return None
-    
+
     face_align = face_recognizer.alignCrop(image, faces[1][0])
     face_features = face_recognizer.feature(face_align)
     return face_features
@@ -219,19 +221,19 @@ def extract_features(image, faces):
 def compare_faces(features1, features2):
     if face_recognizer is None:
         raise Exception("Face recognizer model not loaded")
-    
+
     l2_score = face_recognizer.match(
         face_feature1=features1,
         face_feature2=features2,
         dis_type=cv2.FACE_RECOGNIZER_SF_FR_NORM_L2,
     )
-    
+
     cosine_score = face_recognizer.match(
         face_feature1=features1,
         face_feature2=features2,
         dis_type=cv2.FACE_RECOGNIZER_SF_FR_COSINE,
     )
-    
+
     return {
         'l2_score': float(l2_score),
         'cosine_score': float(cosine_score)
@@ -304,14 +306,13 @@ def detect_emotion(image):
                 result['all_emotions'] = all_emotions
             return result
         return None
-    
+
     except Exception as e:
         print(f"Error in emotion detection: {str(e)}")
         return None
 
 @app.route('/api/emotion-detection', methods=['POST'])
 @login_required
-@cross_origin(origins="http://localhost:3000", methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def emotion_detection():
     try:
         print("Received emotion detection request")
@@ -322,37 +323,37 @@ def emotion_detection():
         print(f"Received image: {image.filename}")
         print(f"Image content type: {image.content_type}")
         print(f"Image content length: {image.content_length}")
-        
+
         # Reset file pointer to beginning
         image.seek(0)
-        
+
         # Read image data
         image_data = image.read()
         print(f"Image data length: {len(image_data) if image_data else 'None'}")
-        
+
         if not image_data:
             return jsonify({'error': 'No image data received. Please ensure the image was captured properly.'}), 400
-            
+
         # Convert to numpy array and decode
         nparr = np.frombuffer(image_data, np.uint8)
         print(f"Numpy array shape: {nparr.shape}")
-        
+
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-        
+
         if img is None:
             return jsonify({'error': 'Failed to decode image. Please ensure the image is in a supported format (JPEG, PNG, etc.)'}), 400
-            
+
         print(f"Image shape: {img.shape}")
-        
+
         # Preprocess image
         img = preprocess_image(img)
-        
+
         # Detect emotion
         emotion_result = detect_emotion(img)
-        
+
         if emotion_result is None:
             return jsonify({'error': 'No face found or emotion could not be detected'}), 400
-        
+
         print(f"Emotion detection result: {emotion_result}")
 
         # Log the request if user is logged in
@@ -371,7 +372,7 @@ def emotion_detection():
                 db.session.rollback()
 
         return jsonify(emotion_result)
-        
+
     except Exception as e:
         print(f"Error in emotion detection: {str(e)}")
         # Log the error request if user is logged in
@@ -393,7 +394,6 @@ def emotion_detection():
 
 @app.route('/api/journal/entry', methods=['POST'])
 @login_required
-@cross_origin(origins="http://localhost:3000", methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def create_journal_entry():
     try:
         data = request.json
@@ -427,13 +427,12 @@ def create_journal_entry():
 
 @app.route('/api/journal/entries', methods=['GET'])
 @login_required
-@cross_origin(origins="http://localhost:3000", methods=["GET", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def get_journal_entries():
     try:
         # Get query parameters for pagination
         page = request.args.get('page', 1, type=int)
         per_page = request.args.get('per_page', 10, type=int)
-        
+
         # Query journal entries for the current user
         entries = JournalEntry.query.filter_by(user_id=current_user.id)\
             .order_by(JournalEntry.timestamp.desc())\
@@ -463,7 +462,6 @@ def get_journal_entries():
 
 @app.route('/api/face-detection', methods=['POST'])
 @login_required
-@cross_origin(origins=["http://localhost:3000", "http://127.0.0.1:3000"], methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def face_detection():
     try:
         print("Received face detection request")
@@ -472,47 +470,47 @@ def face_detection():
 
         image1 = request.files['image1']
         image2 = request.files['image2']
-        
+
         print(f"Received images: image1={image1.filename}, image2={image2.filename}")
-        
+
         # Read images
         img1 = cv2.imdecode(np.frombuffer(image1.read(), np.uint8), cv2.IMREAD_COLOR)
         img2 = cv2.imdecode(np.frombuffer(image2.read(), np.uint8), cv2.IMREAD_COLOR)
-        
+
         if img1 is None or img2 is None:
             return jsonify({'error': 'Failed to read one or both images'}), 400
-            
+
         print(f"Image shapes: img1={img1.shape}, img2={img2.shape}")
-        
+
         # Preprocess images
         img1 = preprocess_image(img1)
         img2 = preprocess_image(img2)
-        
+
         # Detect faces
         faces1 = detect_faces(img1)
         faces2 = detect_faces(img2)
-        
+
         print(f"Detected faces: faces1={bool(faces1)}, faces2={bool(faces2)}")
-        
+
         if not faces1 or not faces2:
             return jsonify({'error': 'No faces found in one or both images'}), 400
-        
+
         # Extract features
         features1 = extract_features(img1, faces1)
         features2 = extract_features(img2, faces2)
-        
+
         if features1 is None or features2 is None:
             return jsonify({'error': 'Could not extract features from faces'}), 400
-        
+
         # Compare faces
         scores = compare_faces(features1, features2)
-        
+
         # Determine match based on thresholds
         l2_threshold = 1.128
         cosine_threshold = 0.363
-        
+
         is_match = (scores['l2_score'] <= l2_threshold) and (scores['cosine_score'] >= cosine_threshold)
-        
+
         result = {
             'match': bool(is_match),
             'confidence': {
@@ -520,7 +518,7 @@ def face_detection():
                 'cosine_score': scores['cosine_score']
             }
         }
-        
+
         print(f"Comparison result: {result}")
 
         # Log the request if user is logged in
@@ -539,7 +537,7 @@ def face_detection():
                 db.session.rollback() # Rollback log entry if it fails
 
         return jsonify(result)
-        
+
     except Exception as e:
         print(f"Error in face detection: {str(e)}")
         # Log the error request if user is logged in
@@ -561,7 +559,6 @@ def face_detection():
 
 @app.route('/api/voice-clone', methods=['POST'])
 @login_required
-@cross_origin(origins=["http://localhost:3000", "http://127.0.0.1:3000"], methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def voice_clone():
     if not tts_manager.is_available():
         # Log error if user is logged in and TTS is unavailable
@@ -583,7 +580,7 @@ def voice_clone():
             'error': 'TTS model not available. Please try again in a few moments or contact support if the issue persists.',
             'details': 'The text-to-speech model failed to initialize. This could be due to missing model files or insufficient system resources.'
         }), 503
-        
+
     try:
         # Get text to convert to speech
         text_to_speak = request.form.get('text', '').strip()
@@ -591,10 +588,10 @@ def voice_clone():
 
         if not text_to_speak:
             return jsonify({'error': 'No text provided'}), 400
-            
+
         # Create temporary file for output (MP3 format)
         output_path = tempfile.mktemp(suffix='.mp3')
-        
+
         try:
             # Generate speech
             tts_manager.generate_speech(text_to_speak, output_path, voice=voice_option)
@@ -635,11 +632,11 @@ def voice_clone():
                 'error': error_message,
                 'details': str(tts_error)
             }), 500
-        
+
         # Check if the file actually exists and get its real extension
         actual_file_path = output_path
         file_extension = 'mp3'
-        
+
         if not os.path.exists(output_path):
             # If MP3 conversion failed, check for WAV file
             wav_path = output_path.replace('.mp3', '.wav')
@@ -648,15 +645,15 @@ def voice_clone():
                 file_extension = 'wav'
             else:
                 raise Exception("Generated audio file not found")
-        
+
         # Read the generated audio and encode as base64
         with open(actual_file_path, 'rb') as f:
             audio_data = f.read()
             audio_base64 = base64.b64encode(audio_data).decode('utf-8')
-            
+
         # Get file info for download
         file_size = len(audio_data)
-        
+
         # Clean up temporary files
         if os.path.exists(actual_file_path):
             os.unlink(actual_file_path)
@@ -688,7 +685,7 @@ def voice_clone():
                 'format': file_extension.upper()
             }
         })
-            
+
     except Exception as e:
         print(f"Error in text-to-speech: {str(e)}")
         # Log the general error request if user is logged in
@@ -714,14 +711,12 @@ def voice_clone():
 # Add a new endpoint specifically for TTS
 @app.route('/api/tts', methods=['POST'])
 @login_required
-@cross_origin(origins=["http://localhost:3000", "http://127.0.0.1:3000"], methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def text_to_speech():
     # This is an alias for the voice-clone endpoint for better API naming
     return voice_clone()
 
 # Add a health check endpoint
 @app.route('/api/health', methods=['GET'])
-@cross_origin(origins="*", methods=["GET", "OPTIONS"], supports_credentials=False)
 def health_check():
     return jsonify({
         'status': 'ok',
@@ -734,7 +729,6 @@ def health_check():
     })
 
 @app.route('/api/test-emotion', methods=['GET'])
-@cross_origin(origins="http://localhost:3000", methods=["GET", "OPTIONS"], supports_credentials=True)
 def test_emotion():
     """Test endpoint to verify emotion detection is working with new logic"""
     # Create a simple test image (neutral gray)
@@ -746,7 +740,6 @@ def test_emotion():
     })
 
 @app.route('/api/contact', methods=['POST'])
-@cross_origin(origins="*", methods=["POST", "OPTIONS"], supports_credentials=False)
 def contact():
     try:
         # Check if email is configured
@@ -777,7 +770,7 @@ def contact():
             body=f'''
             Name: {name}
             Email: {email}
-            
+
             Message:
             {message}
             ''',
@@ -801,7 +794,6 @@ def contact():
         }), 500
 
 @app.route('/api/signup', methods=['POST'])
-@cross_origin(origins="http://localhost:3000", methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def signup():
     data = request.json
     username = data.get('username')
@@ -829,7 +821,6 @@ def signup():
     return jsonify({'message': 'User created successfully!'}), 201
 
 @app.route('/api/login', methods=['POST'])
-@cross_origin(origins="http://localhost:3000", methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def login():
     data = request.json
     username = data.get('username')
@@ -848,20 +839,17 @@ def login():
 
 @app.route('/api/logout', methods=['POST'])
 @login_required
-@cross_origin(origins="http://localhost:3000", methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def logout():
     logout_user() # Log out the user using Flask-Login
     return jsonify({'message': 'Logout successful!'}), 200
 
 @app.route('/api/current_user', methods=['GET'])
 @login_required
-@cross_origin(origins="http://localhost:3000", methods=["GET", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def get_current_user():
     return jsonify({'user': {'username': current_user.username, 'email': current_user.email}}), 200
 
 @app.route('/api/refresh_session', methods=['POST'])
 @login_required
-@cross_origin(origins="http://localhost:3000", methods=["POST", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def refresh_session():
     # Simply return the current user - Flask-Login will handle session refresh
     return jsonify({'user': {'username': current_user.username, 'email': current_user.email}}), 200
@@ -869,7 +857,6 @@ def refresh_session():
 # New endpoint to get user's service request history
 @app.route('/api/history', methods=['GET'])
 @login_required
-@cross_origin(origins="http://localhost:3000", methods=["GET", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def get_request_history():
     """Endpoint to fetch the service request history for the logged-in user."""
     try:
@@ -895,7 +882,6 @@ def get_request_history():
 # Usage statistics for current user
 @app.route('/api/history/stats', methods=['GET'])
 @login_required
-@cross_origin(origins=["http://localhost:3000", "http://127.0.0.1:3000"], methods=["GET", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def get_request_history_stats():
     try:
         # Fetch all user requests
@@ -940,13 +926,12 @@ def get_request_history_stats():
 
 @app.route('/api/reports/today', methods=['GET'])
 @login_required
-@cross_origin(origins=["http://localhost:3000", "http://127.0.0.1:3000"], methods=["GET", "OPTIONS"], supports_credentials=True, allow_headers=["Content-Type", "Authorization"])
 def get_today_requests_report():
     try:
         # Compute start of today (UTC)
         start_of_today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
 
-        # Query today's requests from ALL users
+        # Query today's requests for current user
         todays_requests = ServiceRequest.query \
             .filter(ServiceRequest.timestamp >= start_of_today) \
             .order_by(ServiceRequest.timestamp.desc()) \
@@ -1143,37 +1128,37 @@ def today_requests_page():
     <script>
       let visibleCount = 10;
       const totalItems = {{ total }};
-      
+
       async function loadMore() {
         const btn = document.getElementById('moreBtn');
         if (!btn) return;
-        
+
         btn.disabled = true;
         btn.textContent = 'Loading...';
-        
+
         try {
           const response = await fetch('/api/reports/today', {
             method: 'GET',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' }
           });
-          
+
           if (!response.ok) throw new Error('Failed to fetch more data');
-          
+
           const data = await response.json();
           const newItems = data.recent_requests.slice(visibleCount, visibleCount + 10);
-          
+
           if (newItems.length === 0) {
             btn.style.display = 'none';
             return;
           }
-          
+
           const list = document.querySelector('.list');
           newItems.forEach(item => {
-            const cls = item.service_type === 'emotion-detection' ? 'ed' : 
-                       item.service_type === 'face-detection' ? 'fd' : 
+            const cls = item.service_type === 'emotion-detection' ? 'ed' :
+                       item.service_type === 'face-detection' ? 'fd' :
                        item.service_type === 'text-to-speech' ? 'tts' : 'other';
-            
+
             const itemDiv = document.createElement('div');
             itemDiv.className = 'item';
             itemDiv.innerHTML = `
@@ -1188,9 +1173,9 @@ def today_requests_page():
             `;
             list.appendChild(itemDiv);
           });
-          
+
           visibleCount += newItems.length;
-          
+
           if (visibleCount >= totalItems) {
             btn.style.display = 'none';
           } else {

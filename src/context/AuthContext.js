@@ -12,12 +12,12 @@ export const AuthProvider = ({ children }) => {
       try {
         const storedUser = localStorage.getItem('user');
         const storedTimestamp = localStorage.getItem('loginTimestamp');
-        
+
         if (storedUser && storedTimestamp) {
           const loginTime = parseInt(storedTimestamp);
           const currentTime = Date.now();
           const sessionDuration = 24 * 60 * 60 * 1000; // 24 hours in milliseconds
-          
+
           // Check if session is still valid (within 24 hours)
           if (currentTime - loginTime < sessionDuration) {
             const userData = JSON.parse(storedUser);
@@ -46,7 +46,7 @@ export const AuthProvider = ({ children }) => {
     // If no stored user, check server session
     const checkLoginStatus = async () => {
       try {
-        const response = await fetch('http://localhost:5000/api/current_user', {
+        const response = await fetch('http://109.248.160.61/api/current_user', {
           method: 'GET',
           headers: {
             'Content-Type': 'application/json',
@@ -77,7 +77,7 @@ export const AuthProvider = ({ children }) => {
     // Set up periodic session validation (every 30 minutes)
     const sessionCheckInterval = setInterval(async () => {
       if (user) {
-        const response = await fetch('http://localhost:5000/api/current_user', {
+        const response = await fetch('http://109.248.160.61/api/current_user', {
           method: 'GET',
           headers: {
             'Content-Type': 'application/json',
@@ -108,7 +108,7 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async () => {
     try {
-      const response = await fetch('http://localhost:5000/api/logout', {
+      const response = await fetch('http://109.248.160.61/api/logout', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -135,7 +135,7 @@ export const AuthProvider = ({ children }) => {
   // Function to refresh session if needed
   const refreshSession = async () => {
     try {
-      const response = await fetch('http://localhost:5000/api/current_user', {
+      const response = await fetch('http://109.248.160.61/api/current_user', {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
@@ -176,4 +176,4 @@ export const useAuth = () => {
     throw new Error('useAuth must be used within an AuthProvider');
   }
   return context;
-}; 
+};

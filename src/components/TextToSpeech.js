@@ -28,7 +28,6 @@ import WaveformSVG from './ui/WaveformSVG';
 
 const MotionPaper = motion(Paper);
 
-const API_BASE_URL = 'http://localhost:5000';
 const MAX_RETRIES = 3;
 const RETRY_DELAY = 2000; // 2 seconds
 
@@ -49,17 +48,17 @@ function TextToSpeech() {
     let retryCount = 0;
     const checkBackendHealth = async () => {
       try {
-        const response = await fetch(`${API_BASE_URL}/api/health`, {
+        const response = await fetch(`${process.env.REACT_APP_API_URL}/api/health`, {
           method: 'GET',
           headers: {
             'Accept': 'application/json',
           },
         });
-        
+
         if (!response.ok) {
           throw new Error(`HTTP error! status: ${response.status}`);
         }
-        
+
         const data = await response.json();
         setIsBackendAvailable(data.status === 'ok');
         if (!data.tts_available) {
@@ -68,7 +67,7 @@ function TextToSpeech() {
       } catch (error) {
         console.error('Backend health check failed:', error);
         setIsBackendAvailable(false);
-        
+
         if (retryCount < MAX_RETRIES) {
           retryCount++;
           setTimeout(checkBackendHealth, RETRY_DELAY);
@@ -99,7 +98,7 @@ function TextToSpeech() {
       setError('Please enter some text to convert to speech.');
       return;
     }
-    
+
     if (!isBackendAvailable) {
       setError('Cannot connect to the server. Please make sure the backend server is running.');
       return;
@@ -107,13 +106,13 @@ function TextToSpeech() {
 
     setLoading(true);
     setError(null);
-    
+
     try {
       const formData = new FormData();
       formData.append('text', text);
       formData.append('voice', voice);
 
-      const response = await fetch(`${API_BASE_URL}/api/tts`, {
+      const response = await fetch(`${process.env.REACT_APP_API_URL}/api/tts`, {
         method: 'POST',
         body: formData,
         headers: {
@@ -128,7 +127,7 @@ function TextToSpeech() {
       }
 
       const data = await response.json();
-      
+
       if (data.error) {
         throw new Error(data.error);
       }
@@ -149,7 +148,7 @@ function TextToSpeech() {
       );
       const url = URL.createObjectURL(audioBlob);
       setAudioUrl(url);
-      
+
       // Store download info
       if (data.download_info) {
         setDownloadInfo({
@@ -157,7 +156,7 @@ function TextToSpeech() {
           blob: audioBlob
         });
       }
-      
+
       // Create new audio element
       const audio = new Audio(url);
       audio.onended = () => setIsPlaying(false);
@@ -165,7 +164,7 @@ function TextToSpeech() {
     } catch (error) {
       console.error('Error generating speech:', error);
       let errorMessage = error.message;
-      
+
       // Handle specific error cases
       if (errorMessage.includes('Failed to fetch')) {
         errorMessage = 'Cannot connect to the server. Please make sure the backend server is running on port 5000.';
@@ -174,7 +173,7 @@ function TextToSpeech() {
       } else if (errorMessage.includes('Failed to generate speech')) {
         errorMessage = 'Failed to generate speech. Please try with different text.';
       }
-      
+
       setError(errorMessage);
     } finally {
       setLoading(false);
@@ -194,7 +193,7 @@ function TextToSpeech() {
 
   const handleDownload = () => {
     if (!downloadInfo || !downloadInfo.blob) return;
-    
+
     const url = URL.createObjectURL(downloadInfo.blob);
     const link = document.createElement('a');
     link.href = url;
@@ -374,7 +373,7 @@ function TextToSpeech() {
                       {isPlaying ? <StopIcon fontSize="large" /> : <PlayArrowIcon fontSize="large" />}
                     </IconButton>
                   </Tooltip>
-                  
+
                   {downloadInfo && (
                     <Tooltip title={`Download ${downloadInfo.filename}`}>
                       <IconButton
@@ -396,7 +395,7 @@ function TextToSpeech() {
                       </IconButton>
                     </Tooltip>
                   )}
-                  
+
                   <audio src={audioUrl} style={{ display: 'none' }} />
                 </Stack>
               </>
@@ -412,4 +411,4 @@ function TextToSpeech() {
   );
 }
 
-export default TextToSpeech; 
+export default TextToSpeech;

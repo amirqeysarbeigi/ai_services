@@ -68,7 +68,7 @@ function EmotionalJournal() {
     message: '',
     severity: 'success',
   });
-  
+
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const audioRef = useRef(null);
@@ -86,22 +86,22 @@ function EmotionalJournal() {
   const startCamera = async () => {
     try {
       setCameraReady(false);
-      
-      const mediaStream = await navigator.mediaDevices.getUserMedia({ 
-        video: { 
+
+      const mediaStream = await navigator.mediaDevices.getUserMedia({
+        video: {
           width: { ideal: 640 },
           height: { ideal: 480 },
           facingMode: 'user'
-        } 
+        }
       });
       setStream(mediaStream);
-      
+
       if (videoRef.current) {
         videoRef.current.srcObject = mediaStream;
-        
+
         // Set up event listeners
         const video = videoRef.current;
-        
+
         const handleLoadedMetadata = () => {
           console.log('Video metadata loaded');
           console.log('Video dimensions:', video.videoWidth, 'x', video.videoHeight);
@@ -109,21 +109,21 @@ function EmotionalJournal() {
             setCameraReady(true);
           }
         };
-        
+
         const handleCanPlay = () => {
           console.log('Video can play');
           if (video.videoWidth > 0 && video.videoHeight > 0) {
             setCameraReady(true);
           }
         };
-        
+
         const handleLoadedData = () => {
           console.log('Video data loaded');
           if (video.videoWidth > 0 && video.videoHeight > 0) {
             setCameraReady(true);
           }
         };
-        
+
         video.onloadedmetadata = handleLoadedMetadata;
         video.oncanplay = handleCanPlay;
         video.onloadeddata = handleLoadedData;
@@ -141,13 +141,13 @@ function EmotionalJournal() {
           }
         };
         startPlayback();
-        
+
         // Simple approach: enable camera after a short delay
         setTimeout(() => {
           console.log('Checking video status after delay...');
           console.log('Video dimensions:', video.videoWidth, 'x', video.videoHeight);
           console.log('Video readyState:', video.readyState);
-          
+
           if (video.videoWidth > 0 && video.videoHeight > 0) {
             console.log('Enabling camera - video is ready');
             setCameraReady(true);
@@ -194,7 +194,7 @@ function EmotionalJournal() {
       const canvas = canvasRef.current;
       const video = videoRef.current;
       const context = canvas.getContext('2d');
-      
+
       // Check if video is ready
       if (video.readyState !== 4) {
         console.log('Video not ready, readyState:', video.readyState);
@@ -205,14 +205,14 @@ function EmotionalJournal() {
         });
         return;
       }
-      
+
       // Set canvas dimensions to match video
       const videoWidth = video.videoWidth || video.clientWidth;
       const videoHeight = video.videoHeight || video.clientHeight;
-      
+
       console.log('Video dimensions:', videoWidth, 'x', videoHeight);
       console.log('Video readyState:', video.readyState);
-      
+
       if (videoWidth === 0 || videoHeight === 0) {
         console.log('Invalid video dimensions');
         setSnackbar({
@@ -222,17 +222,17 @@ function EmotionalJournal() {
         });
         return;
       }
-      
+
       canvas.width = videoWidth;
       canvas.height = videoHeight;
-      
+
       // Draw the video frame to canvas
       context.drawImage(video, 0, 0, videoWidth, videoHeight);
-      
+
       // Convert to JPEG with high quality
       const imageData = canvas.toDataURL('image/jpeg', 0.9);
       console.log('Captured image data length:', imageData.length);
-      
+
       if (imageData.length < 100) {
         console.log('Image data too small, likely invalid');
         setSnackbar({
@@ -242,7 +242,7 @@ function EmotionalJournal() {
         });
         return;
       }
-      
+
       setCapturedImage(imageData);
       stopCamera();
     }
@@ -254,22 +254,22 @@ function EmotionalJournal() {
     setLoading(true);
     try {
       console.log('Starting emotion detection with image data length:', capturedImage.length);
-      
+
       // Convert data URL to blob properly
       const response = await fetch(capturedImage);
       const blob = await response.blob();
-      
+
       console.log('Blob size:', blob.size, 'Blob type:', blob.type);
-      
+
       // Create a new File object with proper MIME type
       const file = new File([blob], 'captured_image.jpg', { type: 'image/jpeg' });
-      
+
       console.log('File size:', file.size, 'File type:', file.type);
-      
+
       const formData = new FormData();
       formData.append('image', file);
 
-      const result = await fetch('http://localhost:5000/api/emotion-detection', {
+      const result = await fetch(`${process.env.REACT_APP_API_URL}api/emotion-detection`, {
         method: 'POST',
         body: formData,
         credentials: 'include',
@@ -283,7 +283,7 @@ function EmotionalJournal() {
 
       setEmotionResult(data);
       setJournalText(''); // Clear previous text
-      
+
       setSnackbar({
         open: true,
         message: `Emotion detected: ${data.emotion} (${Math.round(data.confidence * 100)}% confidence)`,
@@ -314,7 +314,7 @@ function EmotionalJournal() {
 
     setSaving(true);
     try {
-      const response = await fetch('http://localhost:5000/api/journal/entry', {
+      const response = await fetch(`${process.env.REACT_APP_API_URL}api/journal/entry`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -365,7 +365,7 @@ function EmotionalJournal() {
       formData.append('text', journalText);
       formData.append('voice', 'af_heart'); // Use a warm voice for journal reading
 
-      const response = await fetch('http://localhost:5000/api/tts', {
+      const response = await fetch(`${process.env.REACT_APP_API_URL}api/tts`, {
         method: 'POST',
         body: formData,
         credentials: 'include',
@@ -380,7 +380,7 @@ function EmotionalJournal() {
       // Create audio element and play
       const audio = new Audio(`data:audio/wav;base64,${data.audio}`);
       audioRef.current = audio;
-      
+
       audio.onended = () => setPlaying(false);
       audio.onerror = () => {
         setPlaying(false);
@@ -414,7 +414,7 @@ function EmotionalJournal() {
 
   const fetchJournalHistory = async () => {
     try {
-      const response = await fetch('http://localhost:5000/api/journal/entries', {
+      const response = await fetch(`${process.env.REACT_APP_API_URL}api/journal/entries`, {
         method: 'GET',
         credentials: 'include',
       });
@@ -535,9 +535,9 @@ function EmotionalJournal() {
                     <img
                       src={capturedImage}
                       alt="Captured"
-                      style={{ 
-                        width: '100%', 
-                        maxWidth: '400px', 
+                      style={{
+                        width: '100%',
+                        maxWidth: '400px',
                         borderRadius: '8px',
                         marginBottom: '16px'
                       }}
@@ -589,7 +589,7 @@ function EmotionalJournal() {
                         <Typography variant="h2" sx={{ mb: 1 }}>
                           {emotionStyles[emotionResult.emotion]?.icon || '😐'}
                         </Typography>
-                        <Typography variant="h5" sx={{ 
+                        <Typography variant="h5" sx={{
                           color: emotionStyles[emotionResult.emotion]?.color || '#607D8B',
                           fontWeight: 700,
                           mb: 1
@@ -626,7 +626,7 @@ function EmotionalJournal() {
                       onChange={(e) => setJournalText(e.target.value)}
                       sx={{ mb: 2 }}
                     />
-                    
+
                     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                       <Button
                         variant="contained"
@@ -637,7 +637,7 @@ function EmotionalJournal() {
                       >
                         {saving ? <CircularProgress size={20} /> : 'Save Entry'}
                       </Button>
-                      
+
                       <Button
                         variant="outlined"
                         startIcon={playing ? <StopIcon /> : <PlayArrowIcon />}

@@ -35,7 +35,7 @@ function FaceDetection() {
   useEffect(() => {
     const fetchTodaysRequests = async () => {
       try {
-        const response = await fetch('http://localhost:5000/api/reports/today', {
+        const response = await fetch(`${process.env.REACT_APP_API_URL}api/reports/today`, {
           method: 'GET',
           credentials: 'include',
         });
@@ -95,7 +95,7 @@ function FaceDetection() {
       formData.append('image1', image1File);
       formData.append('image2', image2File);
 
-      const response = await fetch('http://localhost:5000/api/face-detection', {
+      const response = await fetch(`${process.env.REACT_APP_API_URL}api/face-detection`, {
         method: 'POST',
         body: formData,
         credentials: 'include',
@@ -108,7 +108,7 @@ function FaceDetection() {
 
       const data = await response.json();
       setResult(data);
-      
+
       // Update today's requests count after successful comparison
       setDailyRequests(prev => prev + 1);
     } catch (error) {
@@ -340,4 +340,4 @@ function FaceDetection() {
   );
 }
 
-export default FaceDetection; 
+export default FaceDetection;
