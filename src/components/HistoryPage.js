@@ -41,7 +41,7 @@ function HistoryPage() {
     const fetchReport = async () => {
       try {
         // Fetch user-specific all-time history
-        const response = await fetch('http://localhost:5000/api/history', {
+        const response = await fetch(`${process.env.REACT_APP_API_URL}api/history`, {
           method: 'GET',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -159,7 +159,7 @@ function HistoryPage() {
     if (loadingMore) return;
     setLoadingMore(true);
     try {
-      const resp = await fetch('http://localhost:5000/api/history', {
+      const resp = await fetch(`${process.env.REACT_APP_API_URL}api/history`, {
         method: 'GET',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -212,7 +212,7 @@ function HistoryPage() {
           <Button
             variant="outlined"
             component="a"
-            href="http://localhost:5000/reports/today"
+            href="/reports/today"
             target="_blank"
             rel="noopener noreferrer"
           >

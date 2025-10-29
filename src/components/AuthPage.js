@@ -72,7 +72,7 @@ function AuthPage() {
     setLoading(true);
     setSnackbar({ ...snackbar, open: false });
 
-    const url = isSignup ? 'http://localhost:5000/api/signup' : 'http://localhost:5000/api/login';
+    const url = isSignup ? `${process.env.REACT_APP_API_URL}api/signup` : `${process.env.REACT_APP_API_URL}api/login`;
     const payload = isSignup ?
       {
         username: formData.username,
@@ -251,4 +251,4 @@ function AuthPage() {
   );
 }
 
-export default AuthPage; 
+export default AuthPage;
